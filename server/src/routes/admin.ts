@@ -1,0 +1,104 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import type { Ctx } from '../context';
+import { newId, notify, now, setPlots } from '../context';
+import { requireRole } from '../auth';
+import { badRequest, conflict, forbidden, notFound } from '../errors';
+import { bilingual, body, id, params, text } from '../validate';
+
+/** Wa'ab team endpoints. Every route here requires the admin role, checked on the server. */
+export function adminRoutes(ctx: Ctx) {
+  const r = Router();
+  const { repo } = ctx;
+  r.use(requireRole('admin'));
+
+  r.post('/spaces/:id/review', params(['id']), body(z.object({ approve: z.boolean(), note: text(500).optional() })), (req, res) => {
+    const s = repo.get('spaces', req.params.id);
+    if (!s) throw notFound('Space');
+    if (!req.body.approve && !req.body.note) throw badRequest('A note is required when sending a listing back', ['note']);
+    s.status = req.body.approve ? 'published' : 'rejected';
+    s.reviewNote = req.body.approve ? undefined : req.body.note;
+    repo.put('spaces', s);
+    ctx.cache.publicData = null;
+    notify(ctx, s.ownerId, req.body.approve ? 'تم نشر مساحتك · Your space is live' : 'مساحتك تحتاج تعديلات · Your space needs changes', req.body.note || `${s.name.ar} / ${s.name.en}`);
+    req.log.info({ space: s.id, approve: req.body.approve, by: req.user!.id }, 'listing reviewed');
+    res.json({ ok: true });
+  });
+
+  r.patch('/users/:id', params(['id']), body(z.object({ verified: z.boolean().optional(), suspended: z.boolean().optional() })), (req, res) => {
+    const u = repo.get('users', req.params.id);
+    if (!u) throw notFound('User');
+    if (req.body.suspended !== undefined && (u.role === 'admin' || u.id === req.user!.id)) throw forbidden();
+    Object.assign(u, req.body);
+    repo.put('users', u);
+    req.log.info({ target: u.id, change: req.body, by: req.user!.id }, 'user updated');
+    res.json({ ok: true });
+  });
+
+  r.post('/payments/:id/refund', params(['id']), (req, res) => {
+    repo.tx(() => {
+      const p = repo.get('payments', req.params.id);
+      if (!p) throw notFound('Payment');
+      if (p.status !== 'paid') throw conflict('Payment already refunded');
+      p.status = 'refunded';
+      repo.put('payments', p);
+      const b = repo.get('bookings', p.bookingId);
+      if (b) { b.status = 'cancelled'; repo.put('bookings', b); setPlots(ctx, b, 'available'); notify(ctx, b.growerId, `تم استرداد ${b.id} · Refund issued`, `${p.amount} AED`); }
+    });
+    req.log.info({ payment: req.params.id, by: req.user!.id }, 'refund issued');
+    res.json({ ok: true });
+  });
+
+  r.post('/complaints/:id/resolve', params(['id']), (req, res) => {
+    const c = repo.get('complaints', req.params.id);
+    if (!c) throw notFound('Complaint');
+    c.status = 'resolved';
+    repo.put('complaints', c);
+    res.json({ ok: true });
+  });
+
+  r.post('/notices', body(z.object({ to: z.union([z.enum(['all', 'grower', 'owner']), id]), title: text(120, 1), body: text(1000) })), (req, res) => {
+    const { to, title, body: msg } = req.body;
+    if (!['all', 'grower', 'owner'].includes(to) && !repo.get('users', to)) throw notFound('User');
+    notify(ctx, to, title, msg);
+    res.status(201).json({ ok: true });
+  });
+
+  r.post('/advisors', body(z.object({ name: bilingual(80), specialty: bilingual(80, 0), years: z.number().int().min(0).max(60) })), (req, res) => {
+    repo.put('advisors', { id: newId('a'), ...req.body, available: true, hue: Math.floor(Math.random() * 360) });
+    ctx.cache.publicData = null;
+    res.status(201).json({ ok: true });
+  });
+  r.patch('/advisors/:id/toggle', params(['id']), (req, res) => {
+    const a = repo.get('advisors', req.params.id);
+    if (!a) throw notFound('Specialist');
+    a.available = !a.available;
+    repo.put('advisors', a);
+    ctx.cache.publicData = null;
+    res.json({ ok: true });
+  });
+
+  r.post('/articles', body(z.object({
+    title: bilingual(140), body: bilingual(8000, 0), tag: z.enum(['season', 'water', 'soil', 'pests', 'harvest']), minutes: z.number().int().min(1).max(60),
+  })), (req, res) => {
+    repo.put('articles', { id: newId('ar'), ...req.body, created: now() } as never);
+    ctx.cache.publicData = null;
+    res.status(201).json({ ok: true });
+  });
+  r.delete('/articles/:id', params(['id']), (req, res) => {
+    repo.del('articles', req.params.id);
+    ctx.cache.publicData = null;
+    res.json({ ok: true });
+  });
+
+  r.post('/questions/:id/answer', params(['id']), body(z.object({ answer: text(2000, 1) })), (req, res) => {
+    const q = repo.get('questions', req.params.id);
+    if (!q) throw notFound('Question');
+    q.answer = req.body.answer;
+    repo.put('questions', q);
+    notify(ctx, q.growerId, 'وصلك رد من المختص · A specialist replied', req.body.answer.slice(0, 80));
+    res.json({ ok: true });
+  });
+
+  return r;
+}

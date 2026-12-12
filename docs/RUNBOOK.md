@@ -1,0 +1,60 @@
+# Runbook
+
+## Deploy
+
+1. CI must be green (type-check, tests, build, audit).
+2. Build the image: `docker build -t waab:<version> .`
+3. Run with a persistent volume and secrets from your secret manager:
+   ```
+   docker run -d --name waab -p 8787:8787 -v waab-data:/data \
+     -e JWT_SECRET=... -e APP_ORIGIN=https://app.waab.ae -e TRUST_PROXY=true \
+     -e METRICS_TOKEN=... -e ALERT_WEBHOOK_URL=... waab:<version>
+   ```
+4. Check `GET /api/health` returns `{"status":"ok"}`.
+5. Roll back = run the previous image tag on the same volume.
+
+Put the app behind HTTPS (load balancer or reverse proxy) and set `TRUST_PROXY=true` so rate limits see real client IPs. Run a single instance while on SQLite.
+
+## Health and monitoring
+
+- **Liveness:** `GET /api/health` (the Docker HEALTHCHECK uses it).
+- **Metrics:** Prometheus scrapes `GET /api/metrics` with `Authorization: Bearer $METRICS_TOKEN`. Suggested alerts:
+  - `rate(waab_http_requests_total{status=~"5.."}[5m]) > 0.05`
+  - p95 of `waab_http_request_duration_seconds` > 1s for 10 min
+  - `waab_jobs_failed_total` increasing
+- **Built-in alert:** more than `ALERT_5XX_THRESHOLD` server errors within `ALERT_WINDOW_MIN` minutes posts to `ALERT_WEBHOOK_URL` (Slack-compatible), at most once per window.
+- **Logs:** JSON lines on stdout. Every line for a request carries `req.id`, which is also the `x-request-id` response header the user can quote. Ship stdout to your log platform (Datadog, Loki, CloudWatch).
+
+## Responding to an error-spike alert
+
+1. Search the logs for `level >= 50` (error) in the alert window; group by `msg`.
+2. Take one `req.id` and pull all its lines to see the full request.
+3. If a new release caused it, roll back to the previous image.
+4. If one feature is failing (for example payments), turn it off without a deploy: remove it from `FLAGS` and restart.
+
+## Backups and restore
+
+- Automatic: every `BACKUP_INTERVAL_HOURS` into `BACKUP_DIR`, keeping the last `BACKUP_KEEP`. **Copy `BACKUP_DIR` off the machine** (S3 or similar) on a schedule.
+- Manual: `npm run backup`
+- Restore (also practise it monthly on a staging copy):
+  1. Stop the server.
+  2. `npm run restore -- backups/waab-<timestamp>.db` (checks integrity first and keeps the old file as `*.before-restore`).
+  3. Start the server and check `/api/health`, then sign in as an admin and spot-check recent bookings.
+
+## Rotate the session secret
+
+Change `JWT_SECRET` and restart. All users are signed out and simply sign in again.
+
+## Suspend an abusive account
+
+Admin panel → Users → Suspend. It takes effect on the user's next request (sessions are checked against the database every time).
+
+## Local development
+
+```
+cp .env.example .env     # first time; fill JWT_SECRET for anything shared
+npm install
+npm run dev              # web on :5180, API on :8787 (demo data seeded)
+npm test                 # API tests
+```
+Reset demo data: stop the server, delete `data/waab.db*`, start it again.
