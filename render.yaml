@@ -1,0 +1,27 @@
+# Render blueprint for a FREE PUBLIC DEMO of Wa'ab (demo data, demo accounts).
+# Not for real users: the free plan has no persistent disk, so data resets on
+# every restart/deploy, and the service sleeps after ~15 min without visitors.
+services:
+  - type: web
+    name: waab-demo
+    runtime: docker
+    plan: free
+    region: frankfurt          # closest Render region to the UAE
+    branch: main
+    autoDeploy: true           # every push to main that passes the build is deployed
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true    # random secret created by Render, never in git
+      - key: TRUST_PROXY
+        value: "true"
+      - key: DEMO_SITE
+        value: "true"
+      - key: SEED_DEMO
+        value: "true"
+      - key: DB_PATH
+        value: /data/waab.db
+      - key: BACKUP_INTERVAL_HOURS
+        value: "0"             # nothing worth backing up on a throwaway demo

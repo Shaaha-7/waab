@@ -17,6 +17,8 @@ const schema = z.object({
   APP_ORIGIN: z.string().url().default('http://localhost:5180'),
   TRUST_PROXY: bool.default(false),
   SEED_DEMO: bool.optional(),
+  // A public demo site: production hardening, but with demo data and demo accounts. Never for real users.
+  DEMO_SITE: bool.default(false),
   DEMO_PASSWORD: z.string().min(8).default('waab-demo-2026'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   METRICS_TOKEN: z.string().min(16).optional(),
@@ -49,7 +51,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const c = parsed.data;
   const prod = c.NODE_ENV === 'production';
   if (prod && c.JWT_SECRET === DEV_SECRET) throw new Error('JWT_SECRET must be set in production');
-  if (prod && c.SEED_DEMO) throw new Error('SEED_DEMO must not be enabled in production');
+  if (prod && c.SEED_DEMO && !c.DEMO_SITE) throw new Error('SEED_DEMO must not be enabled in production (set DEMO_SITE=true only for a throwaway demo site)');
   return { ...c, SEED_DEMO: c.SEED_DEMO ?? !prod, SERVE_STATIC: c.SERVE_STATIC ?? prod };
 }
 

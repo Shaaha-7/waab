@@ -15,6 +15,16 @@
 
 Put the app behind HTTPS (load balancer or reverse proxy) and set `TRUST_PROXY=true` so rate limits see real client IPs. Run a single instance while on SQLite.
 
+## Free public demo (Render)
+
+`render.yaml` describes a free demo service (`waab-demo`, Frankfurt) built from the Dockerfile on every push to `main`.
+
+1. Sign in at render.com with GitHub and allow access to the `waab` repository.
+2. **New > Blueprint**, pick the `waab` repo, and apply. Render creates the random `JWT_SECRET` itself.
+3. After the first build (a few minutes), open the `https://waab-demo….onrender.com` address it shows.
+
+Demo limits: no persistent disk (data resets on every restart or deploy), the service sleeps after ~15 minutes idle (the next visit takes about a minute), and the demo accounts are public. `DEMO_SITE=true` is what lets demo data run in production mode; never set it for real users.
+
 ## Health and monitoring
 
 - **Liveness:** `GET /api/health` (the Docker HEALTHCHECK uses it).

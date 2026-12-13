@@ -221,6 +221,10 @@ describe('CSRF and abuse protection', () => {
   it('blocks writes from another origin', async () => {
     await request(A.app).post('/api/auth/login').set('Origin', 'https://evil.example').send({ email: 'maryam@waab.ae', password: PW }).expect(403);
   });
+  it('accepts writes from the server\u2019s own origin', async () => {
+    const r = await request(A.app).post('/api/auth/login').set('Host', 'waab-demo.example').set('Origin', 'http://waab-demo.example').send({ email: 'maryam@waab.ae', password: PW });
+    expect(r.status).toBe(200);
+  });
   it('rate-limits repeated failed logins', async () => {
     const B = await makeApp({ AUTH_RATE_LIMIT_MAX: '3' });
     for (let i = 0; i < 3; i++) await request(B.app).post('/api/auth/login').send({ email: 'maryam@waab.ae', password: 'nope-nope' }).expect(401);
@@ -278,5 +282,6 @@ describe('operations', () => {
     expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/JWT_SECRET/);
     expect(() => loadConfig({ NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40), SEED_DEMO: 'true' })).toThrow(/SEED_DEMO/);
     expect(loadConfig({ NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40) }).SEED_DEMO).toBe(false);
+    expect(loadConfig({ NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40), SEED_DEMO: 'true', DEMO_SITE: 'true' }).SEED_DEMO).toBe(true);
   });
 });

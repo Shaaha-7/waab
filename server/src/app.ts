@@ -95,7 +95,9 @@ export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL)
   const sameOrigin: RequestHandler = (req, _res, next) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
     const origin = req.get('origin');
-    if (origin && origin !== cfg.APP_ORIGIN) return next(new AppError(403, 'forbidden', 'Cross-site request blocked'));
+    // Allowed: the configured web origin (dev server on another port) or this server's own origin.
+    const self = `${req.protocol}://${req.get('host')}`;
+    if (origin && origin !== cfg.APP_ORIGIN && origin !== self) return next(new AppError(403, 'forbidden', 'Cross-site request blocked'));
     if (req.get('content-length') !== '0' && req.body && !req.is('application/json') && req.get('content-length')) return next(new AppError(415, 'validation', 'Use application/json'));
     next();
   };
