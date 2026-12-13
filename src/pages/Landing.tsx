@@ -28,7 +28,7 @@ export default function Landing() {
   return (
     <div className={`landing sky-${skyFor(new Date().getHours())}`}>
       <header className="land-nav">
-        <Link to="/" className="brand"><Logo /><span className="brand-word">{t('brand')}</span></Link>
+        <Link to="/" className="brand"><Logo /><span className="brand-word" translate="no">{t('brand')}</span></Link>
         <div className="land-nav-r">
           <LangSwitch />
           {me ? <Link className="btn ghost" to={homeFor(me.role)}>{t('dashboard')}</Link> : <Link className="btn ghost" to="/auth">{t('signIn')}</Link>}
@@ -47,7 +47,7 @@ export default function Landing() {
             <button className="btn gold big" onClick={() => go('grower')}><Sprout size={19} />{t('iWantToGrow')}</button>
             <button className="btn line big" onClick={() => go('owner')}><Tractor size={19} />{t('iHaveLand')}</button>
           </div>
-          <div className="wordmark" aria-hidden><span className="wm-en">Wa'ab</span><span className="wm-ar">وَعْب</span></div>
+          <div className="wordmark" aria-hidden translate="no"><span className="wm-en">Wa'ab</span><span className="wm-ar">وَعْب</span></div>
         </div>
 
         <div className="hero-field">

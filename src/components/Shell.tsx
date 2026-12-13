@@ -33,7 +33,7 @@ const NAV: Record<Role, { to: string; k: TKey; icon: ReactNode }[]> = {
 
 export function LangSwitch({ className }: { className?: string }) {
   const { t, toggle } = useI18n();
-  return <button className={`lang-btn ${className ?? ''}`} onClick={toggle}><Languages size={16} /> {t('switchLang')}</button>;
+  return <button translate="no" className={`lang-btn ${className ?? ''}`} onClick={toggle}><Languages size={16} /> {t('switchLang')}</button>;
 }
 
 export function Shell() {
@@ -51,7 +51,7 @@ export function Shell() {
   return (
     <div className={`shell role-${me.role}`}>
       <aside className="rail">
-        <NavLink to="/" className="rail-logo"><Logo size={36} /><span>{t('brand')}</span></NavLink>
+        <NavLink to="/" className="rail-logo"><Logo size={36} /><span translate="no">{t('brand')}</span></NavLink>
         <nav>
           {NAV[me.role].map((n, i) => (
             <NavLink key={n.to} to={n.to} end={n.to === '/own' || n.to === '/admin'} className="rail-link">

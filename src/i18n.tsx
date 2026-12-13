@@ -170,10 +170,21 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('waab.lang') as Lang) || 'ar');
   const dir = lang === 'ar' ? 'rtl' : 'ltr';
   useEffect(() => {
-    document.documentElement.lang = lang;
-    document.documentElement.dir = dir;
+    const html = document.documentElement;
+    html.lang = lang;
     localStorage.setItem('waab.lang', lang);
     document.title = lang === 'ar' ? 'وَعْب | كل مساحة فرصة للزراعة' : "Wa'ab | Every space is a chance to farm";
+    // Browser page translation (Chrome/Edge) swaps the words but keeps our direction,
+    // so English would render right-to-left. Those browsers mark <html> with
+    // translated-ltr / translated-rtl: follow that instead of the app language.
+    const sync = () => {
+      const c = html.classList;
+      html.dir = c.contains('translated-ltr') ? 'ltr' : c.contains('translated-rtl') ? 'rtl' : dir;
+    };
+    sync();
+    const mo = new MutationObserver(sync);
+    mo.observe(html, { attributes: true, attributeFilter: ['class'] });
+    return () => mo.disconnect();
   }, [lang, dir]);
   const locale = lang === 'ar' ? 'ar-AE-u-nu-latn' : 'en-AE';
   const value: Ctx = {

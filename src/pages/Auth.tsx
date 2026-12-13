@@ -46,7 +46,7 @@ export default function Auth() {
         </div>
       </div>
       <div className="auth-panel">
-        <div className="auth-top"><Link to="/" className="brand"><Logo size={30} /><span className="brand-word">{t('brand')}</span></Link><LangSwitch /></div>
+        <div className="auth-top"><Link to="/" className="brand"><Logo size={30} /><span className="brand-word" translate="no">{t('brand')}</span></Link><LangSwitch /></div>
         <form onSubmit={submit} className="auth-form">
           <h1>{mode === 'signin' ? t('welcomeBack') : t('joinWaab')}</h1>
           {mode === 'signup' && (

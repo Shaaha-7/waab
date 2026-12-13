@@ -16,7 +16,7 @@ export function ContractDoc({ b }: { b: Booking }) {
       <header>
         <Logo size={38} />
         <div><h2>{t('contractTitle')}</h2><span className="mono" dir="ltr">{b.id}</span></div>
-        <div className="seal" aria-hidden><span>{t('brand')}</span></div>
+        <div className="seal" aria-hidden><span translate="no">{t('brand')}</span></div>
       </header>
       <section className="c-grid">
         <div><span>{t('lessor')}</span><b>{owner?.name}</b></div>
