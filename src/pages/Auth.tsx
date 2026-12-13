@@ -18,7 +18,9 @@ export default function Auth() {
   const [mode, setMode] = useState<'signin' | 'signup'>(sp.get('mode') === 'signup' ? 'signup' : 'signin');
   const [role, setRole] = useState<Role>((sp.get('role') as Role) || 'grower');
   const [f, setF] = useState({ name: '', email: '', phone: '', password: '' });
-  const next = sp.get('next');
+  // Only follow internal app paths ("/grow/..."), never "//host", "/\\host" or full URLs.
+  const rawNext = sp.get('next');
+  const next = rawNext && /^\/(?![\/\\])[\w\-/]*$/.test(rawNext) ? rawNext : null;
 
   const done = (r: Role) => nav(next || homeFor(r));
   const [busy, setBusy] = useState(false);
