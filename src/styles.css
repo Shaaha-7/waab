@@ -602,3 +602,28 @@ a.space-card:hover .sc-img > * { transform: scale(1.05); }
 .fullscreen { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 1rem; text-align: center; background: var(--forest); color: var(--cream); padding: 2rem; }
 .loader { width: 120px; height: 6px; border-radius: 3px; background: repeating-linear-gradient(90deg, var(--gold) 0 14px, transparent 14px 22px); background-size: 44px 100%; animation: furrowRun .8s linear infinite; opacity: .9; }
 @keyframes furrowRun { to { background-position: 44px 0; } }
+
+/* ---------- ratings & reviews ---------- */
+.stars { display: inline-flex; gap: 1px; vertical-align: middle; }
+.star-slot { position: relative; display: inline-block; }
+.star-slot .star-bg { color: rgba(30,42,20,.18); position: absolute; inset: 0; }
+.star-fill { position: absolute; inset-block: 0; inset-inline-start: 0; overflow: hidden; color: var(--gold); display: block; }
+[dir="rtl"] .star-fill svg { transform: scaleX(-1); }
+.rating-badge { display: inline-flex; align-items: center; gap: .25rem; font-weight: 600; color: var(--ink); }
+.rating-badge svg { color: var(--gold); }
+.rating-badge small { color: var(--mute); font-weight: 400; }
+.rating-badge.new { font-size: .78rem; font-weight: 600; padding: .1rem .55rem; border-radius: 999px; background: rgba(79,122,53,.12); color: var(--leaf); }
+.star-picker { display: flex; gap: .35rem; justify-content: center; margin: .6rem 0 1.1rem; }
+.star-picker button { background: none; border: 0; padding: .15rem; cursor: pointer; color: rgba(30,42,20,.18); transition: transform .12s, color .12s; }
+.star-picker button.on { color: var(--gold); }
+.star-picker button:hover { transform: scale(1.12); }
+.review-list { list-style: none; display: grid; gap: 1rem; margin: 0; padding: 0; }
+.review-list li { display: flex; gap: .75rem; align-items: flex-start; }
+.review-list li.is-hidden { opacity: .55; }
+.review-list p { margin: .25rem 0 0; line-height: 1.6; }
+.rv-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.reviews-head { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.reviews-head .big-rate { font-family: 'DM Serif Display', serif; font-size: 2.2rem; line-height: 1; }
+.reviewed { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; color: var(--mute); }
+.tag { font-size: .72rem; padding: .1rem .5rem; border-radius: 999px; background: rgba(30,42,20,.08); color: var(--mute); }
+.complaint.is-hidden { opacity: .55; }

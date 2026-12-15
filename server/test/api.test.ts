@@ -10,6 +10,7 @@ import { seedDemo } from '../src/seedDb';
 import { backupNow } from '../src/backup';
 import { DatabaseSync } from '../src/db';
 import { createJobs } from '../src/jobs';
+import { runReminders } from '../src/reminders';
 
 const PW = 'waab-demo-2026';
 const SIG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -188,6 +189,88 @@ describe('booking flow', () => {
     await admin.post(`/api/admin/payments/${p.id}/refund`).expect(200);
     await admin.post(`/api/admin/payments/${p.id}/refund`).expect(409);
     expect(A.ctx.repo.get('bookings', 'WB-1015')!.status).toBe('cancelled');
+  });
+});
+
+describe('ratings and reviews', () => {
+  it('a grower can review a rented space once, and the rating is recalculated', async () => {
+    const g = await signIn(A.app, 'maryam@waab.ae');
+    const before = A.ctx.repo.get('spaces', 's-sidr')!;
+    expect(before.reviews).toBe(2); // seeded: 5 + 5
+    await g.post('/api/bookings/WB-1019/review').send({ stars: 5 }).expect(409); // only approved, not rented yet
+    await g.post('/api/bookings/WB-1012/review').send({ stars: 6 }).expect(400);
+    await g.post('/api/bookings/WB-1012/review').send({ stars: 2, comment: '  Too windy\u0000 ' }).expect(201);
+    await g.post('/api/bookings/WB-1012/review').send({ stars: 5 }).expect(409); // once per booking
+    const after = A.ctx.repo.get('spaces', 's-sidr')!;
+    expect(after).toMatchObject({ rating: 4, reviews: 3 });
+    const pub = await request(A.app).get('/api/bootstrap');
+    const mine = pub.body.db.reviews.find((r: { bookingId: string }) => r.bookingId === 'WB-1012');
+    expect(mine).toMatchObject({ stars: 2, comment: 'Too windy' });
+    // the reviewer's name is shown, never their contact details
+    const author = pub.body.db.users.find((u: { id: string }) => u.id === 'u-grower');
+    expect(author).toMatchObject({ name: expect.any(String), email: '', phone: '' });
+  });
+  it('only the people on the booking can review it', async () => {
+    const other = await signIn(A.app, 'omar@waab.ae');
+    await other.post('/api/bookings/WB-1012/review').send({ stars: 1 }).expect(403);
+    const otherOwner = await signIn(A.app, 'fatima@waab.ae');
+    await otherOwner.post('/api/bookings/WB-1012/review').send({ stars: 1 }).expect(403);
+    await request(A.app).post('/api/bookings/WB-1012/review').send({ stars: 1 }).expect(401);
+  });
+  it('an owner rates the grower; other owners see it, visitors do not', async () => {
+    const owner = await signIn(A.app, 'abdulla@waab.ae');
+    await owner.post('/api/bookings/WB-1012/review').send({ stars: 3, comment: 'OK' }).expect(201);
+    expect(A.ctx.repo.get('users', 'u-grower')).toMatchObject({ rating: 4, reviews: 2 }); // seeded 5 + 3
+    const pub = await request(A.app).get('/api/bootstrap');
+    expect(pub.body.db.reviews.some((r: { about: string }) => r.about === 'grower')).toBe(false);
+    const grower = await signIn(A.app, 'maryam@waab.ae');
+    const gb = await grower.get('/api/bootstrap');
+    expect(gb.body.db.reviews.filter((r: { about: string; toId: string }) => r.about === 'grower' && r.toId === 'u-grower')).toHaveLength(2);
+  });
+  it('the Wa\u2019ab team can hide a review, which removes it from the rating and from public view', async () => {
+    const admin = await signIn(A.app, 'team@waab.ae');
+    const g = await signIn(A.app, 'maryam@waab.ae');
+    const rv = A.ctx.repo.list('reviews').find((r) => r.bookingId === 'WB-1012' && r.about === 'space')!;
+    await g.patch(`/api/admin/reviews/${rv.id}`).send({ hidden: true }).expect(403);
+    await admin.patch(`/api/admin/reviews/${rv.id}`).send({ hidden: true }).expect(200);
+    expect(A.ctx.repo.get('spaces', 's-sidr')).toMatchObject({ rating: 5, reviews: 2 });
+    const pub = await request(A.app).get('/api/bootstrap');
+    expect(pub.body.db.reviews.some((r: { id: string }) => r.id === rv.id)).toBe(false);
+    // the author still sees their own review (and can't post a second one)
+    const gb = await g.get('/api/bootstrap');
+    expect(gb.body.db.reviews.some((r: { id: string }) => r.id === rv.id)).toBe(true);
+  });
+});
+
+describe('reminders and rental lifecycle', () => {
+  it('sends each reminder once, ends finished rentals and expires stale requests', async () => {
+    const R = await makeApp();
+    const { repo } = R.ctx;
+    const day = 864e5;
+    const at = (d: number) => new Date(Date.now() + d * day);
+    const notes = (to: string) => repo.list('notices', 'target = ?', to).map((n) => n.title).join(' | ');
+
+    // +3 days: WB-1018 (requested 1 day ago) waits on the owner; WB-1019 (approved) waits on the grower
+    runReminders(R.ctx, at(3));
+    expect(repo.get('bookings', 'WB-1018')!.reminders).toContain('respond');
+    expect(repo.get('bookings', 'WB-1019')!.reminders).toContain('sign');
+    expect(notes('u-owner')).toContain('Request waiting for you');
+    expect(notes('u-grower')).toContain('ready to sign');
+    expect(runReminders(R.ctx, at(3)).reminders).toBe(0); // never twice
+
+    // +66 days: WB-1015 (3 months from 20 days ago) ends within a week; unconfirmed bookings have expired
+    runReminders(R.ctx, at(66));
+    expect(repo.get('bookings', 'WB-1015')!.reminders).toContain('ending');
+    for (const id of ['WB-1018', 'WB-1019', 'WB-1020']) expect(repo.get('bookings', id)!.status).toBe('cancelled');
+    expect(repo.get('spaces', 's-sidr')!.plots.find((p) => p.id === 'p5')!.status).toBe('available');
+
+    // +80 days: WB-1015 is over: completed, plot freed, both asked for a review
+    runReminders(R.ctx, at(80));
+    expect(repo.get('bookings', 'WB-1015')!.status).toBe('completed');
+    expect(repo.get('spaces', 's-nakheel')!.plots.find((p) => p.id === 'p4')!.status).toBe('available');
+    expect(notes('u-grower2')).toContain('Rental finished');
+    expect(repo.get('bookings', 'WB-1012')!.status).toBe('active'); // still running
+    R.close();
   });
 });
 

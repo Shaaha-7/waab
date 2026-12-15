@@ -1,4 +1,5 @@
-import type { Booking, BookingStatus, Complaint, DB, Notice, Payment, Plot, Question, Space, User, Advisor, Article } from '../types';
+import type { Booking, BookingStatus, Complaint, DB, Notice, Payment, Plot, Question, Review, Space, User, Advisor, Article } from '../types';
+import { summarize } from './ratings';
 
 /** Demo/seed data. Used by the server only when SEED_DEMO=true. */
 export const COMMISSION = 0.1;
@@ -68,6 +69,40 @@ export function seed(): DB {
     mk('WB-1019', 's-ghaf', ['p6'], 'u-grower', 3, 10, 'approved'),
     mk('WB-1020', 's-masfout', ['p0', 'p1'], 'u-grower2', 6, 14, 'requested'),
   ];
+  // Past seasons that have finished, so there are real reviews behind the ratings.
+  const past: [string, string, string, string, number, number][] = [
+    ['WB-0990', 's-sidr', 'p6', 'u-grower2', 3, -300], ['WB-0991', 's-sidr', 'p7', 'u-grower3', 3, -200],
+    ['WB-0992', 's-ghaf', 'p3', 'u-grower', 4, -260], ['WB-0993', 's-nakheel', 'p2', 'u-grower', 3, -220],
+    ['WB-0994', 's-dhaid', 'p0', 'u-grower', 6, -330], ['WB-0995', 's-masfout', 'p2', 'u-grower2', 3, -150],
+    ['WB-0996', 's-dibba', 'p1', 'u-grower3', 2, -120], ['WB-0997', 's-nakheel', 'p5', 'u-grower2', 3, -180],
+  ];
+  past.forEach(([id, sid, pid, gid, m, off]) => {
+    const b = mk(id, sid, [pid], gid, m, off, 'completed');
+    b.signature = ''; b.signedAt = daysAgo(-off + 2); b.paidAt = daysAgo(-off + 1);
+    bookings.push(b);
+  });
+  const rv = (bookingId: string, about: Review['about'], stars: Review['stars'], comment: string, ago: number): Review => {
+    const b = bookings.find((x) => x.id === bookingId)!;
+    return about === 'space'
+      ? { id: uid(), bookingId, spaceId: b.spaceId, fromId: b.growerId, toId: b.spaceId, about, stars, comment, date: daysAgo(ago) }
+      : { id: uid(), bookingId, spaceId: b.spaceId, fromId: b.ownerId, toId: b.growerId, about, stars, comment, date: daysAgo(ago) };
+  };
+  const reviews: Review[] = [
+    rv('WB-0990', 'space', 5, 'Great soil and the owner fixed the drip line the same day.', 205),
+    rv('WB-0991', 'space', 5, 'مزرعة نظيفة ومياه متوفرة طوال الوقت. أنصح بها للمبتدئين.', 110),
+    rv('WB-0992', 'space', 4, 'مكان جميل وظل جيد، لكن الوصول صعب قليلاً بعد المطر.', 135),
+    rv('WB-0993', 'space', 5, 'The greenhouse made summer growing possible. Highly recommended.', 125),
+    rv('WB-0997', 'space', 4, 'Good tools and parking. Water pressure drops in the afternoon.', 85),
+    rv('WB-0994', 'space', 4, 'أرض واسعة وسعر مناسب. تحتاج إلى مزيد من الظل.', 145),
+    rv('WB-0995', 'space', 4, 'Quiet terraces, lovely view. Bring your own hose.', 60),
+    rv('WB-0996', 'space', 5, 'هواء الجبل رائع والبيت المحمي مجهز بالكامل.', 60),
+    rv('WB-0990', 'grower', 5, 'Kept the plot tidy and paid on time.', 204),
+    rv('WB-0992', 'grower', 5, 'مستأجرة ملتزمة وتركت القطعة أفضل مما كانت.', 134),
+    rv('WB-0995', 'grower', 4, 'Good tenant, a little late clearing the plot at the end.', 59),
+  ];
+  spaces.forEach((x) => Object.assign(x, summarize(reviews, 'space', x.id)));
+  users.forEach((u) => { if (u.role === 'grower') Object.assign(u, summarize(reviews, 'grower', u.id)); });
+
   bookings[0].signature = ''; bookings[0].signedAt = daysAgo(50); bookings[0].paidAt = daysAgo(49);
   bookings[0].logs = [
     { id: uid(), date: daysAgo(46), stage: 'prep', note: 'تم حرث التربة وإضافة السماد العضوي.' },
@@ -117,6 +152,6 @@ export function seed(): DB {
     { id: uid(), growerId: 'u-grower', advisorId: 'a1', text: 'أوراق الطماطم بدأت تصفر من الأسفل، هل هي مشكلة تسميد؟', answer: 'غالباً نقص نيتروجين. أضيفي سماداً عضوياً متحللاً حول الساق وقللي الري قليلاً، وراقبي الأوراق الجديدة خلال أسبوع.', date: daysAgo(5) },
   ];
 
-  return { users, spaces, bookings, payments, complaints, notices, advisors, articles, questions, seq: 1021 };
+  return { users, spaces, bookings, payments, complaints, notices, advisors, articles, questions, reviews, seq: 1021 };
 }
 

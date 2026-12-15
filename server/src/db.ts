@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 // Loaded via require so bundlers (Vite/Vitest) don't try to resolve the newer built-in.
 export const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
 type DatabaseSync = DatabaseSyncT;
-import type { Advisor, Article, Booking, Complaint, Notice, Payment, Question, Space, User } from '../../src/types';
+import type { Advisor, Article, Booking, Complaint, Notice, Payment, Question, Review, Space, User } from '../../src/types';
 
 /*
  * Storage: SQLite (node:sqlite, no native build). Each entity is a JSON
@@ -34,11 +34,15 @@ const MIGRATIONS: string[] = [
    CREATE TABLE questions (id TEXT PRIMARY KEY, grower_id TEXT NOT NULL, created TEXT NOT NULL, data TEXT NOT NULL);
    CREATE INDEX idx_questions_grower ON questions(grower_id);
    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+  // v2: ratings & reviews. One review per booking per direction (enforced by the unique index).
+  `CREATE TABLE reviews (id TEXT PRIMARY KEY, booking_id TEXT NOT NULL, about TEXT NOT NULL, to_id TEXT NOT NULL, from_id TEXT NOT NULL, created TEXT NOT NULL, data TEXT NOT NULL);
+   CREATE UNIQUE INDEX idx_reviews_once ON reviews(booking_id, about);
+   CREATE INDEX idx_reviews_to ON reviews(about, to_id);`,
 ];
 
 interface Tables {
   users: User; spaces: Space; bookings: Booking; payments: Payment; complaints: Complaint;
-  notices: Notice; advisors: Advisor; articles: Article; questions: Question;
+  notices: Notice; advisors: Advisor; articles: Article; questions: Question; reviews: Review;
 }
 export type Table = keyof Tables;
 
@@ -53,9 +57,10 @@ const COLUMNS: { [T in Table]: (o: Tables[T]) => Record<string, string> } = {
   advisors: () => ({}),
   articles: (a) => ({ created: (a as Article & { created?: string }).created ?? new Date().toISOString() }),
   questions: (q) => ({ grower_id: q.growerId, created: q.date }),
+  reviews: (r) => ({ booking_id: r.bookingId, about: r.about, to_id: r.toId, from_id: r.fromId, created: r.date }),
 };
 
-const ORDER: Partial<Record<Table, string>> = { notices: 'created DESC', questions: 'created DESC', articles: 'created DESC', bookings: 'rowid DESC', payments: 'rowid DESC', complaints: 'rowid DESC' };
+const ORDER: Partial<Record<Table, string>> = { reviews: 'created DESC', notices: 'created DESC', questions: 'created DESC', articles: 'created DESC', bookings: 'rowid DESC', payments: 'rowid DESC', complaints: 'rowid DESC' };
 
 export function openDb(path: string) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });

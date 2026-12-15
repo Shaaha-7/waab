@@ -45,7 +45,13 @@ function useStoreState() {
   const [failed, setFailed] = useState(false);
 
   const refresh = useCallback(async () => {
-    try { setBoot(await api<Boot>('/bootstrap')); setFailed(false); }
+    try {
+      const b = await api<Boot>('/bootstrap');
+      // Waiting on someone first, then running rentals, then finished ones; newest first within each.
+      const rank = (s: string) => (['requested', 'approved', 'signed'].includes(s) ? 0 : s === 'active' ? 1 : 2);
+      b.db.bookings.sort((x, y) => rank(x.status) - rank(y.status) || y.start.localeCompare(x.start));
+      setBoot(b); setFailed(false);
+    }
     catch (e) { setFailed(true); report(e); }
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
@@ -100,6 +106,8 @@ function useStoreState() {
     removeArticle: (id: string) => run(`/admin/articles/${id}`, 'DELETE'),
     ask: (advisorId: string, text: string) => run('/questions', 'POST', { advisorId, text }),
     answer: (id: string, answer: string) => run(`/admin/questions/${id}/answer`, 'POST', { answer }),
+    review: (bookingId: string, stars: number, comment: string) => run(`/bookings/${bookingId}/review`, 'POST', { stars, comment }),
+    hideReview: (id: string, hidden: boolean) => run(`/admin/reviews/${id}`, 'PATCH', { hidden }),
     refresh,
   };
 

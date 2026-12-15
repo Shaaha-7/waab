@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CreditCard, Landmark, Smartphone, Check, Lock } from 'lucide-react';
 import { useI18n, type TKey } from '../../i18n';
 import { useStore } from '../../store';
+import { ReviewButton } from '../../components/Reviews';
 import { Cover } from '../../components/Field';
 import { ContractDoc } from '../../components/ContractDoc';
 import { Empty, Modal, SignaturePad, StatusBadge, useToast } from '../../components/ui';
@@ -57,6 +58,7 @@ export default function Contracts() {
                   {b.status === 'signed' && <button className="btn gold" onClick={() => setPaying(b)}>{t('payNow')}</button>}
                   {['signed', 'active', 'completed'].includes(b.status) && <button className="btn ghost" onClick={() => setViewing(b)}>{t('viewContract')}</button>}
                   {b.status === 'requested' && <button className="btn ghost" onClick={() => actions.cancelBooking(b.id)}>{t('cancel')}</button>}
+                  <ReviewButton booking={b} />
                 </div>
               </article>
             );

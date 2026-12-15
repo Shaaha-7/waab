@@ -1,9 +1,10 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
-import type { Booking, Space } from '../../../src/types';
+import type { Booking, Review, Space } from '../../../src/types';
+import { REVIEWABLE } from '../../../src/shared/ratings';
 import { COMMISSION, makePlots } from '../../../src/shared/seed';
 import type { Ctx } from '../context';
-import { bootstrap, newId, notify, now, setPlots } from '../context';
+import { bootstrap, newId, notify, now, refreshRating, setPlots } from '../context';
 import { requireAuth, requireRole } from '../auth';
 import { AppError, badRequest, conflict, forbidden, h, notFound } from '../errors';
 import { bilingual, body, id, imageDataUrl, isoDate, params, text } from '../validate';
@@ -143,6 +144,7 @@ export function appRoutes(ctx: Ctx) {
       const b = ownBooking(ctx, req, 'owner');
       expect(b, 'requested');
       b.status = req.body.approve ? 'approved' : 'rejected';
+      if (req.body.approve) b.approvedAt = now();
       repo.put('bookings', b);
       if (!req.body.approve) setPlots(ctx, b, 'available');
       notify(ctx, b.growerId,
@@ -184,6 +186,34 @@ export function appRoutes(ctx: Ctx) {
       return saveSpace(req, existing);
     });
     res.json({ space });
+  });
+
+  /* ---------- ratings & reviews ---------- */
+  // The grower rates the space; the owner rates the grower. Once per booking each,
+  // and only after the rental has been paid and started.
+  r.post('/bookings/:id/review', requireRole('grower', 'owner'), params(['id']), body(z.object({
+    stars: z.number().int().min(1).max(5),
+    comment: text(600, 0).default(''),
+  })), (req, res) => {
+    const review = repo.tx(() => {
+      const b = repo.get('bookings', req.params.id);
+      if (!b) throw notFound('Booking');
+      const me = req.user!;
+      const about: Review['about'] = me.role === 'grower' ? 'space' : 'grower';
+      if ((about === 'space' ? b.growerId : b.ownerId) !== me.id) throw forbidden();
+      if (!REVIEWABLE.includes(b.status)) throw conflict('You can review once the rental has started');
+      if (repo.list('reviews', 'booking_id = ? AND about = ?', b.id, about).length) throw conflict('Already reviewed');
+      const rv: Review = {
+        id: newId('r'), bookingId: b.id, spaceId: b.spaceId, fromId: me.id, about,
+        toId: about === 'space' ? b.spaceId : b.growerId,
+        stars: req.body.stars, comment: req.body.comment, date: now(),
+      };
+      repo.put('reviews', rv);
+      refreshRating(ctx, about, rv.toId);
+      notify(ctx, about === 'space' ? b.ownerId : b.growerId, `تقييم جديد ${'★'.repeat(rv.stars)} · New review`, rv.comment.slice(0, 80) || b.id);
+      return rv;
+    });
+    res.status(201).json({ review });
   });
 
   /* ---------- any signed-in user ---------- */

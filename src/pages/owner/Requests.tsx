@@ -1,6 +1,7 @@
 import { Check, X, ShieldCheck } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { useStore } from '../../store';
+import { RatingBadge, ReviewButton } from '../../components/Reviews';
 import { Avatar, Empty, Segmented, StatusBadge, useToast } from '../../components/ui';
 import { useState } from 'react';
 import type { Booking } from '../../types';
@@ -15,7 +16,7 @@ export function RequestCard({ b, compact }: { b: Booking; compact?: boolean }) {
     <article className={`req ${compact ? 'compact' : ''}`}>
       <Avatar name={g?.name ?? '?'} hue={90} />
       <div className="req-main">
-        <div className="row gap wrap"><b>{g?.name}</b>{g?.verified && <ShieldCheck size={14} className="leaf-t" />}<StatusBadge s={b.status} /></div>
+        <div className="row gap wrap"><b>{g?.name}</b>{g?.verified && <ShieldCheck size={14} className="leaf-t" />}<span title={t('growerRating')}><RatingBadge rating={g?.rating ?? 0} count={g?.reviews} /></span><StatusBadge s={b.status} /></div>
         <p className="muted small"><span className="mono" dir="ltr">{b.id}</span> · {L(s.name)} · <span dir="ltr">{s.plots.filter((p) => b.plotIds.includes(p.id)).map((p) => p.label).join(', ')}</span></p>
         {!compact && <p className="muted small">{num(b.months)} {t('months')} · {date(b.start)}</p>}
       </div>
@@ -26,6 +27,7 @@ export function RequestCard({ b, compact }: { b: Booking; compact?: boolean }) {
           <button className="btn small ghost" onClick={() => actions.decideBooking(b.id, false)} aria-label={t('reject')}><X size={15} />{!compact && t('reject')}</button>
         </div>
       )}
+      {!compact && <div className="req-act"><ReviewButton booking={b} /></div>}
     </article>
   );
 }

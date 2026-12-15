@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Booking, DB, Notice, Plot, User } from '../../src/types';
+import type { Booking, DB, Notice, Plot, Review, User } from '../../src/types';
+import { summarize } from '../../src/shared/ratings';
 import type { Config } from './config';
 import type { Repo } from './db';
 import type { Jobs } from './jobs';
@@ -11,20 +12,33 @@ export interface Ctx {
   log: Logger;
   jobs: Jobs;
   flags: Set<string>;
-  cache: { publicData: Pick<DB, 'spaces' | 'advisors' | 'articles' | 'users'> | null };
+  cache: { publicData: Pick<DB, 'spaces' | 'advisors' | 'articles' | 'users' | 'reviews'> | null };
 }
 
 export const newId = (prefix = '') => prefix + randomUUID().replace(/-/g, '').slice(0, 12);
 export const now = () => new Date().toISOString();
 
 /** What other users may see about someone: never email, phone or anything private. */
-export const publicProfile = (u: User): User => ({ id: u.id, name: u.name, role: u.role, verified: u.verified, email: '', phone: '', suspended: false, joined: u.joined });
+export const publicProfile = (u: User): User => ({ id: u.id, name: u.name, role: u.role, verified: u.verified, email: '', phone: '', suspended: false, joined: u.joined, rating: u.rating, reviews: u.reviews });
 
 export function setPlots(ctx: Ctx, b: Booking, status: Plot['status']) {
   const s = ctx.repo.get('spaces', b.spaceId);
   if (!s) return;
   s.plots.forEach((p) => { if (b.plotIds.includes(p.id)) p.status = status; });
   ctx.repo.put('spaces', s);
+  ctx.cache.publicData = null;
+}
+
+/** Recompute the stored average for a space or grower after a review changes. */
+export function refreshRating(ctx: Ctx, about: Review['about'], toId: string) {
+  const sum = summarize(ctx.repo.list('reviews', 'about = ? AND to_id = ?', about, toId), about, toId);
+  if (about === 'space') {
+    const s = ctx.repo.get('spaces', toId);
+    if (s) ctx.repo.put('spaces', { ...s, ...sum });
+  } else {
+    const u = ctx.repo.get('users', toId);
+    if (u) ctx.repo.put('users', { ...u, ...sum });
+  }
   ctx.cache.publicData = null;
 }
 
@@ -39,16 +53,20 @@ export function bootstrap(ctx: Ctx, me?: User): DB {
   const { repo } = ctx;
   if (!ctx.cache.publicData) {
     const spaces = repo.list('spaces', 'status = ?', 'published');
-    const ownerIds = new Set(spaces.map((s) => s.ownerId));
+    const published = new Set(spaces.map((s) => s.id));
+    const reviews = repo.list('reviews', "about = 'space'").filter((r) => !r.hidden && published.has(r.toId));
+    // owners of published spaces + growers who wrote the public reviews (names only)
+    const people = new Set([...spaces.map((s) => s.ownerId), ...reviews.map((r) => r.fromId)]);
     ctx.cache.publicData = {
       spaces,
       advisors: repo.list('advisors'),
       articles: repo.list('articles'),
-      users: repo.list('users', "role = 'owner'").filter((u) => ownerIds.has(u.id)).map(publicProfile),
+      users: repo.list('users').filter((u) => people.has(u.id)).map(publicProfile),
+      reviews,
     };
   }
   const pub = ctx.cache.publicData;
-  const empty: DB = { users: pub.users, spaces: pub.spaces, advisors: pub.advisors, articles: pub.articles, bookings: [], payments: [], complaints: [], notices: [], questions: [], seq: 0 };
+  const empty: DB = { users: pub.users, spaces: pub.spaces, advisors: pub.advisors, articles: pub.articles, bookings: [], payments: [], complaints: [], notices: [], questions: [], reviews: pub.reviews, seq: 0 };
   if (!me) return empty;
 
   const scrubReads = (n: Notice): Notice => ({ ...n, readBy: n.readBy.includes(me.id) ? [me.id] : [] });
@@ -58,7 +76,7 @@ export function bootstrap(ctx: Ctx, me?: User): DB {
     return {
       users: repo.list('users'), spaces: repo.list('spaces'), bookings: repo.list('bookings'), payments: repo.list('payments'),
       complaints: repo.list('complaints'), notices: repo.list('notices'), advisors: pub.advisors, articles: pub.articles,
-      questions: repo.list('questions'), seq: 0,
+      questions: repo.list('questions'), reviews: repo.list('reviews'), seq: 0,
     };
   }
 
@@ -73,10 +91,25 @@ export function bootstrap(ctx: Ctx, me?: User): DB {
     const other = repo.get('users', me.role === 'grower' ? b.ownerId : b.growerId);
     if (other) users.set(other.id, publicProfile(other));
   }
+
+  // Reviews: public ones, the ones I wrote or received, reviews on my own spaces,
+  // and (owners) what other owners said about growers who booked with me.
+  const reviews = new Map(pub.reviews.map((r) => [r.id, r]));
+  const add = (list: Review[]) => list.forEach((r) => { if (!r.hidden || r.fromId === me.id) reviews.set(r.id, r); });
+  add(repo.list('reviews', 'from_id = ?', me.id));
+  if (me.role === 'grower') add(repo.list('reviews', "about = 'grower' AND to_id = ?", me.id));
+  if (me.role === 'owner') {
+    for (const sid of spaces.keys()) if (spaces.get(sid)!.ownerId === me.id) add(repo.list('reviews', "about = 'space' AND to_id = ?", sid));
+    for (const gid of new Set(bookings.map((b) => b.growerId))) add(repo.list('reviews', "about = 'grower' AND to_id = ?", gid));
+  }
+  for (const r of reviews.values()) {
+    if (!users.has(r.fromId)) { const u = repo.get('users', r.fromId); if (u) users.set(u.id, publicProfile(u)); }
+  }
   users.set(me.id, me);
 
   return {
     ...empty,
+    reviews: [...reviews.values()],
     users: [...users.values()],
     spaces: [...spaces.values()],
     bookings,

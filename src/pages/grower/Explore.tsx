@@ -19,7 +19,7 @@ export function SpaceCard({ s, to }: { s: Space; to: string }) {
       <div className="sc-img">
         <Cover space={s} />
         <span className="sc-verified"><ShieldCheck size={13} />{t('verifiedSpace')}</span>
-        {s.rating > 0 && <span className="sc-rate"><Star size={12} fill="currentColor" />{s.rating.toFixed(1)}</span>}
+        {s.rating > 0 && <span className="sc-rate"><Star size={12} fill="currentColor" />{s.rating.toFixed(1)}{!!s.reviews && <small> ({num(s.reviews)})</small>}</span>}
       </div>
       <div className="sc-body">
         <div className="sc-row">

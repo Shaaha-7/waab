@@ -11,6 +11,8 @@ export interface User {
   verified: boolean;
   suspended: boolean;
   joined: string; // ISO
+  rating?: number; // average stars received (growers: from owners)
+  reviews?: number; // how many reviews that average is based on
 }
 
 export interface Plot {
@@ -41,7 +43,8 @@ export interface Space {
   seed: number; // for generated art
   status: ListingStatus;
   reviewNote?: string;
-  rating: number;
+  rating: number; // average stars from growers, 0 = no reviews yet
+  reviews?: number; // number of reviews
   created: string;
 }
 
@@ -59,11 +62,27 @@ export interface Booking {
   total: number;
   status: BookingStatus;
   created: string;
+  approvedAt?: string;
   signature?: string; // data URL
   signedAt?: string;
   paidAt?: string;
   crop?: string;
   logs: CropLog[];
+  reminders?: string[]; // reminder keys already sent, so each goes out once
+}
+
+/** A review after renting: the grower rates the space, the owner rates the grower. */
+export interface Review {
+  id: string;
+  bookingId: string;
+  spaceId: string;
+  fromId: string;
+  toId: string; // space id (about 'space') or grower id (about 'grower')
+  about: 'space' | 'grower';
+  stars: 1 | 2 | 3 | 4 | 5;
+  comment: string;
+  date: string;
+  hidden?: boolean; // hidden by the Wa'ab team (moderation)
 }
 
 export interface CropLog {
@@ -138,5 +157,6 @@ export interface DB {
   advisors: Advisor[];
   articles: Article[];
   questions: Question[];
+  reviews: Review[];
   seq: number;
 }

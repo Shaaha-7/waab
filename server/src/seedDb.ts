@@ -18,6 +18,7 @@ export async function seedDemo(repo: Repo, password: string, log: Logger, cost =
     d.advisors.forEach((a) => repo.put('advisors', a));
     d.articles.forEach((a, i) => repo.put('articles', { ...a, created: new Date(Date.now() - i * 1000).toISOString() } as never));
     d.questions.forEach((q) => repo.put('questions', q));
+    d.reviews.forEach((r) => repo.put('reviews', r));
     repo.nextSeq('booking', d.seq);
     repo.raw.prepare("UPDATE meta SET value = ? WHERE key = 'booking'").run(String(d.seq));
   });

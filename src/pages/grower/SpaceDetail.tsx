@@ -6,6 +6,7 @@ import { useStore } from '../../store';
 import { FieldArt } from '../../components/Field';
 import { FacChips } from '../../components/facilities';
 import { Avatar, Empty, useToast } from '../../components/ui';
+import { RatingBadge, ReviewList, Stars } from '../../components/Reviews';
 import type { Plot } from '../../types';
 
 export default function SpaceDetail({ standalone }: { standalone?: boolean }) {
@@ -52,7 +53,7 @@ export default function SpaceDetail({ standalone }: { standalone?: boolean }) {
         <div className="detail-head">
           <span className="sc-verified static"><ShieldCheck size={14} />{t('verifiedSpace')}</span>
           <h1>{L(s.name)}</h1>
-          <p className="muted row gap"><MapPin size={15} />{L(s.city)} · {t(`e_${s.emirate}` as TKey)}{s.rating > 0 && <><Star size={14} fill="currentColor" className="gold-t" />{s.rating.toFixed(1)}</>}</p>
+          <p className="muted row gap"><MapPin size={15} />{L(s.city)} · {t(`e_${s.emirate}` as TKey)}<RatingBadge rating={s.rating} count={s.reviews} /></p>
           <div className="kv-row">
             <div><span>{t('area')}</span><b>{num(s.totalArea)} {t('m2')}</b></div>
             <div><span>{t('plotsSel')}</span><b>{num(s.plots.length)}</b></div>
@@ -86,6 +87,11 @@ export default function SpaceDetail({ standalone }: { standalone?: boolean }) {
             <p className="prose">{L(s.description)}</p>
             <h3 className="sub">{t('facilities')}</h3>
             <FacChips list={s.facilities} />
+          </section>
+          <section className="panel" id="reviews">
+            <h2>{t('reviews')}</h2>
+            {!!s.reviews && <div className="reviews-head"><span className="big-rate">{s.rating.toFixed(1)}</span><Stars value={s.rating} size={18} /><span className="muted">{num(s.reviews)} {t('reviews')}</span></div>}
+            <ReviewList empty reviews={db.reviews.filter((r) => r.about === 'space' && r.toId === s.id && !r.hidden)} />
           </section>
         </div>
 

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import type { Ctx } from '../context';
-import { newId, notify, now, setPlots } from '../context';
+import { newId, notify, now, refreshRating, setPlots } from '../context';
 import { requireRole } from '../auth';
 import { badRequest, conflict, forbidden, notFound } from '../errors';
 import { bilingual, body, id, params, text } from '../validate';
@@ -97,6 +97,18 @@ export function adminRoutes(ctx: Ctx) {
     q.answer = req.body.answer;
     repo.put('questions', q);
     notify(ctx, q.growerId, 'وصلك رد من المختص · A specialist replied', req.body.answer.slice(0, 80));
+    res.json({ ok: true });
+  });
+
+  /** Moderation: hide an abusive or fake review (or restore it). The rating is recalculated. */
+  r.patch('/reviews/:id', params(['id']), body(z.object({ hidden: z.boolean() })), (req, res) => {
+    repo.tx(() => {
+      const rv = repo.get('reviews', req.params.id);
+      if (!rv) throw notFound('Review');
+      repo.put('reviews', { ...rv, hidden: req.body.hidden });
+      refreshRating(ctx, rv.about, rv.toId);
+    });
+    req.log.info({ review: req.params.id, hidden: req.body.hidden }, 'review moderated');
     res.json({ ok: true });
   });
 

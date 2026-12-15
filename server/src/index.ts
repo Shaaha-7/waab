@@ -3,6 +3,7 @@ import { createLogger } from './logger';
 import { createApp } from './app';
 import { seedDemo } from './seedDb';
 import { scheduleBackups } from './backup';
+import { scheduleReminders } from './reminders';
 
 loadDotEnv();
 const cfg = loadConfig();
@@ -11,6 +12,7 @@ const { app, ctx, db, close } = createApp(cfg, log);
 
 if (cfg.SEED_DEMO) await seedDemo(ctx.repo, cfg.DEMO_PASSWORD, log);
 const stopBackups = scheduleBackups(db, cfg.BACKUP_DIR, cfg.BACKUP_KEEP, cfg.BACKUP_INTERVAL_HOURS, log);
+const stopReminders = scheduleReminders(ctx);
 
 const server = app.listen(cfg.PORT, () => log.info({ port: cfg.PORT, env: cfg.NODE_ENV, flags: [...ctx.flags] }, 'waab api listening'));
 server.requestTimeout = 30_000;
@@ -23,6 +25,7 @@ function shutdown(signal: string) {
   closing = true;
   log.info({ signal }, 'shutting down');
   stopBackups();
+  stopReminders();
   server.close(() => { close(); log.info('bye'); process.exit(0); });
   setTimeout(() => { log.error('forced exit after timeout'); process.exit(1); }, 10_000).unref();
 }
