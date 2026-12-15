@@ -25,6 +25,19 @@ Put the app behind HTTPS (load balancer or reverse proxy) and set `TRUST_PROXY=t
 
 Demo limits: no persistent disk (data resets on every restart or deploy), the service sleeps after ~15 minutes idle (the next visit takes about a minute), and the demo accounts are public. `DEMO_SITE=true` is what lets demo data run in production mode; never set it for real users.
 
+## Payments (Stripe)
+
+Without `STRIPE_SECRET_KEY` the app uses the demo checkout. To take card / Apple Pay payments through Stripe:
+
+1. Create a Stripe account (free) and stay in **Test mode**. Under **Developers > API keys** copy the **Secret key** (`sk_test_…`).
+2. Under **Developers > Webhooks > Add endpoint**: URL `https://<your-site>/api/webhooks/stripe`, events `checkout.session.completed` and `checkout.session.async_payment_succeeded`. Copy its **Signing secret** (`whsec_…`).
+3. Put both in the environment (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`): Render dashboard > waab-demo > Environment, or `.env` locally. Never commit them or paste them in chat.
+4. Test with card `4242 4242 4242 4242`, any future expiry, any CVC.
+
+How a payment works: Pay → Stripe Checkout → Stripe confirms (signed webhook, and the server re-checks the session when the grower returns) → booking `active`. Amount and currency must equal the booking, otherwise nothing is activated and an error is logged (`paid session could not be applied`) for a manual refund. Refunds from the admin panel go back to the card through Stripe first.
+
+Live keys (`sk_live_…`) are refused unless `NODE_ENV=production` with no demo data. Paying owners their share (Stripe Connect) is a later step: today Wa'ab collects the full amount and pays owners outside the app.
+
 ## Health and monitoring
 
 - **Liveness:** `GET /api/health` (the Docker HEALTHCHECK uses it).

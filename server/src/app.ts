@@ -12,19 +12,22 @@ import { createLogger, type Logger } from './logger';
 import { createJobs, postJson } from './jobs';
 import { createAlerter, createMetrics } from './observability';
 import { attachUser } from './auth';
-import { AppError, errorHandler, notFoundRoute } from './errors';
+import { AppError, errorHandler, h, notFoundRoute } from './errors';
+import { applyVerifiedPayment, stripeProvider, type PaymentProvider } from './payments';
 import type { Ctx } from './context';
 import { authRoutes } from './routes/auth';
 import { appRoutes } from './routes/app';
 import { adminRoutes } from './routes/admin';
 
-export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL)) {
+export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL), opts: { payments?: PaymentProvider | null } = {}) {
   const db = openDb(cfg.DB_PATH);
   const repo = createRepo(db);
   const jobs = createJobs(log);
   const metrics = createMetrics();
   const flags = new Set(cfg.FLAGS.split(',').map((f) => f.trim()).filter(Boolean));
-  const ctx: Ctx = { cfg, repo, log, jobs, flags, cache: { publicData: null } };
+  const payments = opts.payments !== undefined ? opts.payments : stripeProvider(cfg);
+  if (payments) flags.add('stripe');
+  const ctx: Ctx = { cfg, repo, log, jobs, flags, payments, cache: { publicData: null } };
 
   jobs.register('alert', (p: { text: string }, signal) => postJson(cfg.ALERT_WEBHOOK_URL!, { text: p.text }, signal));
   // Email provider goes here (SES, SendGrid...). Until then, log the intent.
@@ -83,6 +86,27 @@ export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL)
     const j = jobs.stats();
     res.type('text/plain; version=0.0.4').send(metrics.render({ waab_jobs_pending: j.pending, waab_jobs_failed_total: j.failed, waab_jobs_retried_total: j.retried }));
   });
+
+  /*
+   * Stripe webhook: needs the raw body for its signature, so it sits before the
+   * JSON parser, the browser-origin check and the rate limit (Stripe retries).
+   */
+  app.post('/api/webhooks/stripe', express.raw({ type: 'application/json', limit: '1mb' }), h(async (req, res) => {
+    if (!ctx.payments) throw new AppError(404, 'not_found', 'Not found');
+    let event;
+    try { event = ctx.payments.webhookEvent(req.body as Buffer, req.get('stripe-signature') ?? ''); }
+    catch (err) { if (err instanceof AppError) throw err; req.log.warn({ err: (err as Error).message }, 'stripe webhook rejected'); throw new AppError(400, 'validation', 'Invalid signature'); }
+    if ((event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') && event.sessionId) {
+      const v = await ctx.payments.verify(event.sessionId);
+      try { if (v.paid) applyVerifiedPayment(ctx, v); }
+      catch (err) {
+        // Permanent problems (wrong amount, cancelled booking) are logged for a manual refund; retrying won't help.
+        if (err instanceof AppError && err.status === 409) { req.log.error({ err: err.message, session: event.sessionId }, 'paid session could not be applied'); }
+        else throw err;
+      }
+    }
+    res.json({ received: true });
+  }));
 
   app.use('/api', rateLimit({
     windowMs: 15 * 60_000, limit: cfg.RATE_LIMIT_MAX, standardHeaders: 'draft-8', legacyHeaders: false,

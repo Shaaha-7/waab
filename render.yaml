@@ -25,3 +25,9 @@ services:
         value: /data/waab.db
       - key: BACKUP_INTERVAL_HOURS
         value: "0"             # nothing worth backing up on a throwaway demo
+      # Stripe TEST keys, entered in the Render dashboard (never in git).
+      # Leave empty to keep the demo checkout. Live keys are refused on this demo.
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false

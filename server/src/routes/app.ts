@@ -7,6 +7,7 @@ import type { Ctx } from '../context';
 import { bootstrap, newId, notify, now, refreshRating, setPlots } from '../context';
 import { requireAuth, requireRole } from '../auth';
 import { AppError, badRequest, conflict, forbidden, h, notFound } from '../errors';
+import { applyVerifiedPayment } from '../payments';
 import { bilingual, body, id, imageDataUrl, isoDate, params, text } from '../validate';
 
 const EMIRATES = ['abudhabi', 'dubai', 'sharjah', 'ajman', 'uaq', 'rak', 'fujairah'] as const;
@@ -100,24 +101,45 @@ export function appRoutes(ctx: Ctx) {
   });
 
   /*
-   * Payment. Today this records a demo payment. With a real provider the
-   * client gets a checkout session here, and the booking becomes active only
-   * from the provider's signed webhook.
+   * Payment. With Stripe configured: returns a Stripe Checkout URL, and the
+   * booking becomes active only once Stripe confirms the payment (webhook, or
+   * the confirm call below which asks Stripe directly). Without Stripe: the
+   * demo checkout records the payment immediately.
    */
-  r.post('/bookings/:id/pay', requireRole('grower'), params(['id']), body(z.object({ method: z.enum(['card', 'applepay', 'bank']) })), (req, res) => {
+  r.post('/bookings/:id/pay', requireRole('grower'), params(['id']), body(z.object({ method: z.enum(['card', 'applepay', 'bank']).optional() })), h(async (req, res) => {
     if (!ctx.flags.has('payments')) throw new AppError(503, 'disabled', 'Payments are temporarily unavailable');
+    if (ctx.payments) {
+      const b = ownBooking(ctx, req, 'grower');
+      expect(b, 'signed');
+      const s = repo.get('spaces', b.spaceId);
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const session = await ctx.payments.checkout(b, { origin, title: s ? `Wa'ab · ${s.name.en}` : "Wa'ab plot rental", email: req.user!.email });
+      req.log.info({ booking: b.id, session: session.id }, 'checkout started');
+      return res.json({ checkoutUrl: session.url });
+    }
+    if (!req.body.method) throw badRequest('Choose a payment method', ['method']);
     repo.tx(() => {
       const b = ownBooking(ctx, req, 'grower');
       expect(b, 'signed');
       b.status = 'active'; b.paidAt = now();
       repo.put('bookings', b);
       setPlots(ctx, b, 'rented');
-      repo.put('payments', { id: newId('TX-'), bookingId: b.id, amount: b.total, fee: Math.round(b.total * COMMISSION), method: req.body.method, date: now(), status: 'paid' });
+      repo.put('payments', { id: newId('TX-'), bookingId: b.id, amount: b.total, fee: Math.round(b.total * COMMISSION), method: req.body.method, date: now(), status: 'paid', provider: 'demo' });
       notify(ctx, b.ownerId, `دفعة مستلمة ${b.id} · Payment received`, `${b.total} AED`);
     });
-    req.log.info({ booking: req.params.id }, 'payment recorded');
+    req.log.info({ booking: req.params.id }, 'demo payment recorded');
     res.json({ ok: true });
-  });
+  }));
+
+  /** Back from Stripe: ask Stripe (not the browser) whether it was paid, then activate. Safe to repeat. */
+  r.post('/bookings/:id/pay/confirm', requireRole('grower'), params(['id']), body(z.object({ sessionId: z.string().regex(/^cs_(test|live)_\w{10,200}$/) })), h(async (req, res) => {
+    if (!ctx.payments) throw new AppError(404, 'not_found', 'Not found');
+    ownBooking(ctx, req, 'grower');
+    const v = await ctx.payments.verify(req.body.sessionId);
+    if (!v.paid) return res.json({ status: 'pending' });
+    const r_ = applyVerifiedPayment(ctx, v, req.params.id);
+    res.json({ status: r_.booking.status });
+  }));
 
   r.patch('/bookings/:id/crop', requireRole('grower'), params(['id']), body(z.object({ crop: text(80) })), (req, res) => {
     const b = ownBooking(ctx, req, 'grower');

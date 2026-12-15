@@ -100,6 +100,8 @@ export interface Payment {
   method: 'card' | 'applepay' | 'bank';
   date: string;
   status: 'paid' | 'refunded';
+  provider?: 'demo' | 'stripe';
+  ref?: string; // provider reference, e.g. Stripe payment intent id
 }
 
 export interface Complaint {

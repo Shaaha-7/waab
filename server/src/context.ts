@@ -5,6 +5,7 @@ import type { Config } from './config';
 import type { Repo } from './db';
 import type { Jobs } from './jobs';
 import type { Logger } from './logger';
+import type { PaymentProvider } from './payments';
 
 export interface Ctx {
   cfg: Config;
@@ -12,6 +13,7 @@ export interface Ctx {
   log: Logger;
   jobs: Jobs;
   flags: Set<string>;
+  payments: PaymentProvider | null;
   cache: { publicData: Pick<DB, 'spaces' | 'advisors' | 'articles' | 'users' | 'reviews'> | null };
 }
 

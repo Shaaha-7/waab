@@ -78,7 +78,24 @@ function useStoreState() {
     },
     decideBooking: (id: string, approve: boolean) => run(`/bookings/${id}/decision`, 'POST', { approve }),
     signBooking: (id: string, signature: string) => run(`/bookings/${id}/sign`, 'POST', { signature }),
-    payBooking: (id: string, method: Payment['method']) => run(`/bookings/${id}/pay`, 'POST', { method }),
+    /** Demo: pays at once (true). Stripe: leaves for Stripe's checkout page ('redirect'). */
+    async payBooking(id: string, method: Payment['method']): Promise<boolean | 'redirect'> {
+      try {
+        const stripe = boot?.flags.includes('stripe');
+        const r = await api<{ checkoutUrl?: string }>(`/bookings/${id}/pay`, 'POST', stripe ? {} : { method });
+        if (r.checkoutUrl) {
+          if (!/^https:\/\/checkout\.stripe\.com\//.test(r.checkoutUrl)) throw new ApiError(502, 'generic', 'Unexpected checkout address');
+          window.location.assign(r.checkoutUrl);
+          return 'redirect';
+        }
+        await refresh(); return true;
+      } catch (e) { report(e); return false; }
+    },
+    /** Back from Stripe: the server asks Stripe whether it was paid. */
+    async confirmPayment(id: string, sessionId: string) {
+      try { const r = await api<{ status: string }>(`/bookings/${id}/pay/confirm`, 'POST', { sessionId }); await refresh(); return r.status; }
+      catch (e) { report(e); return null; }
+    },
     cancelBooking: (id: string) => run(`/bookings/${id}/cancel`, 'POST'),
     setCrop: (id: string, crop: string) => run(`/bookings/${id}/crop`, 'PATCH', { crop }),
     addLog: (id: string, log: Omit<CropLog, 'id' | 'date'>) => run(`/bookings/${id}/logs`, 'POST', log),

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Ctx } from '../context';
 import { newId, notify, now, refreshRating, setPlots } from '../context';
 import { requireRole } from '../auth';
-import { badRequest, conflict, forbidden, notFound } from '../errors';
+import { AppError, badRequest, conflict, forbidden, h, notFound } from '../errors';
 import { bilingual, body, id, params, text } from '../validate';
 
 /** Wa'ab team endpoints. Every route here requires the admin role, checked on the server. */
@@ -35,7 +35,15 @@ export function adminRoutes(ctx: Ctx) {
     res.json({ ok: true });
   });
 
-  r.post('/payments/:id/refund', params(['id']), (req, res) => {
+  r.post('/payments/:id/refund', params(['id']), h(async (req, res) => {
+    const pay = repo.get('payments', req.params.id);
+    if (!pay) throw notFound('Payment');
+    if (pay.status !== 'paid') throw conflict('Payment already refunded');
+    if (pay.provider === 'stripe') {
+      // Money goes back first; only then do we mark it refunded.
+      if (!ctx.payments || !pay.ref) throw new AppError(503, 'disabled', 'Card refunds are unavailable right now');
+      await ctx.payments.refund(pay.ref);
+    }
     repo.tx(() => {
       const p = repo.get('payments', req.params.id);
       if (!p) throw notFound('Payment');
@@ -45,9 +53,9 @@ export function adminRoutes(ctx: Ctx) {
       const b = repo.get('bookings', p.bookingId);
       if (b) { b.status = 'cancelled'; repo.put('bookings', b); setPlots(ctx, b, 'available'); notify(ctx, b.growerId, `تم استرداد ${b.id} · Refund issued`, `${p.amount} AED`); }
     });
-    req.log.info({ payment: req.params.id, by: req.user!.id }, 'refund issued');
+    req.log.info({ payment: req.params.id, by: req.user!.id, provider: pay.provider ?? 'demo' }, 'refund issued');
     res.json({ ok: true });
-  });
+  }));
 
   r.post('/complaints/:id/resolve', params(['id']), (req, res) => {
     const c = repo.get('complaints', req.params.id);

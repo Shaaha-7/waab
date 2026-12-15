@@ -32,6 +32,9 @@ const schema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
   SERVE_STATIC: bool.optional(),
+  // Stripe: when the secret key is set, payments go through Stripe Checkout instead of the demo checkout.
+  STRIPE_SECRET_KEY: z.string().regex(/^(sk|rk)_(test|live)_\w+$/, 'Must be a Stripe secret key').optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().regex(/^whsec_\w+$/, 'Must be a Stripe webhook signing secret').optional(),
 });
 
 export type Config = z.infer<typeof schema> & { SEED_DEMO: boolean; SERVE_STATIC: boolean };
@@ -52,6 +55,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const prod = c.NODE_ENV === 'production';
   if (prod && c.JWT_SECRET === DEV_SECRET) throw new Error('JWT_SECRET must be set in production');
   if (prod && c.SEED_DEMO && !c.DEMO_SITE) throw new Error('SEED_DEMO must not be enabled in production (set DEMO_SITE=true only for a throwaway demo site)');
+  const live = /^(sk|rk)_live_/.test(c.STRIPE_SECRET_KEY ?? '');
+  if (live && (!prod || c.DEMO_SITE || c.SEED_DEMO)) throw new Error('Live Stripe keys are only allowed in production without demo data (use sk_test_ keys)');
   return { ...c, SEED_DEMO: c.SEED_DEMO ?? !prod, SERVE_STATIC: c.SERVE_STATIC ?? prod };
 }
 

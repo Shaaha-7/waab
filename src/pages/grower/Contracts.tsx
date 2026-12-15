@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { CreditCard, Landmark, Smartphone, Check, Lock } from 'lucide-react';
 import { useI18n, type TKey } from '../../i18n';
@@ -24,7 +24,7 @@ export function Stepper({ b }: { b: Booking }) {
 
 export default function Contracts() {
   const { t, L, money, num, date } = useI18n();
-  const { db, me, actions } = useStore();
+  const { db, me, actions, flags } = useStore();
   const toast = useToast();
   const [signing, setSigning] = useState<Booking | null>(null);
   const [paying, setPaying] = useState<Booking | null>(null);
@@ -35,6 +35,28 @@ export default function Contracts() {
   const [busy, setBusy] = useState(false);
 
   const mine = db.bookings.filter((b) => b.growerId === me!.id);
+  const stripe = flags.has('stripe');
+
+  // Returning from Stripe Checkout: ?checkout=success&booking=WB-1021&session_id=cs_...
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const outcome = q.get('checkout');
+    if (!outcome) return;
+    history.replaceState(null, '', window.location.pathname + window.location.hash); // don't repeat on reload
+    const id = q.get('booking') ?? '';
+    const sessionId = q.get('session_id') ?? '';
+    if (outcome !== 'success' || !/^WB-\d+$/.test(id) || !/^cs_\w+$/.test(sessionId)) { toast(t('payCancelled')); return; }
+    (async () => {
+      // Stripe usually confirms instantly; allow a few seconds for slower confirmations.
+      for (let i = 0; i < 6; i++) {
+        const status = await actions.confirmPayment(id, sessionId);
+        if (status === 'active') { toast(t('paid')); return; }
+        if (status === null) return; // error already shown
+        if (i === 0) toast(t('payProcessing'));
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
@@ -81,19 +103,20 @@ export default function Contracts() {
         {paying && (
           <div className="pay">
             <div className="pay-amount"><span>{t('total')}</span><b>{money(paying.total)}</b><small className="mono" dir="ltr">{paying.id}</small></div>
-            <span className="fld-l">{t('payMethod')}</span>
+            {!stripe && <><span className="fld-l">{t('payMethod')}</span>
             <div className="pay-methods">
               {([['applepay', <Smartphone key="a" />, t('applePay')], ['card', <CreditCard key="c" />, t('card')], ['bank', <Landmark key="b" />, t('bank')]] as const).map(([v, icon, label]) => (
                 <button key={v} className={method === v ? 'on' : ''} onClick={() => setMethod(v)}>{icon}<span>{label}</span>{method === v && <Check size={16} className="pm-check" />}</button>
               ))}
-            </div>
-            <p className="muted small row gap"><Lock size={13} />{t('demoPay')}</p>
+            </div></>}
+            <p className="muted small row gap"><Lock size={13} />{stripe ? t('stripePay') : t('demoPay')}</p>
             <button className={`btn gold big full ${busy ? 'loading' : ''}`} disabled={busy} onClick={async () => {
               setBusy(true);
               const ok = await actions.payBooking(paying.id, method);
+              if (ok === 'redirect') return; // leaving for Stripe; keep the button busy
               setBusy(false);
               if (ok) { setPaying(null); toast(t('paid')); }
-            }}>{t('payTotal')} {money(paying.total)}</button>
+            }}>{stripe ? t('payContinue') : `${t('payTotal')} ${money(paying.total)}`}</button>
           </div>
         )}
       </Modal>

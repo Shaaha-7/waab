@@ -11,14 +11,16 @@ import { backupNow } from '../src/backup';
 import { DatabaseSync } from '../src/db';
 import { createJobs } from '../src/jobs';
 import { runReminders } from '../src/reminders';
+import Stripe from 'stripe';
+import type { PaymentProvider } from '../src/payments';
 
 const PW = 'waab-demo-2026';
 const SIG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const silent = createLogger('silent');
 
-async function makeApp(env: Record<string, string> = {}) {
+async function makeApp(env: Record<string, string> = {}, payments: PaymentProvider | null = null) {
   const cfg = loadConfig({ NODE_ENV: 'test', DB_PATH: ':memory:', LOG_LEVEL: 'silent', SEED_DEMO: 'true', METRICS_TOKEN: 'test-metrics-token-123', AUTH_RATE_LIMIT_MAX: '50', ...env });
-  const made = createApp(cfg, silent);
+  const made = createApp(cfg, silent, { payments });
   await seedDemo(made.ctx.repo, PW, silent, 4);
   return made;
 }
@@ -239,6 +241,98 @@ describe('ratings and reviews', () => {
     // the author still sees their own review (and can't post a second one)
     const gb = await g.get('/api/bootstrap');
     expect(gb.body.db.reviews.some((r: { id: string }) => r.id === rv.id)).toBe(true);
+  });
+});
+
+describe('Stripe payments', () => {
+  const WHSEC = 'whsec_testsecret123';
+  const sdk = new Stripe('sk_test_dummy');
+  /** Stands in for Stripe's servers; webhook signatures are checked with Stripe's real code. */
+  function fakeStripe() {
+    const sessions = new Map<string, { bookingId: string; amount: number; currency: string; paid: boolean }>();
+    const refunds: string[] = [];
+    let n = 0;
+    const provider: PaymentProvider = {
+      name: 'stripe',
+      async checkout(b) { const id = `cs_test_session${++n}abcdefgh`; sessions.set(id, { bookingId: b.id, amount: b.total, currency: 'aed', paid: false }); return { id, url: `https://checkout.stripe.com/c/pay/${id}` }; },
+      async verify(id) { const x = sessions.get(id)!; return { paid: x.paid, bookingId: x.bookingId, amount: x.amount, currency: x.currency, ref: `pi_${id}`, method: 'card' }; },
+      webhookEvent(raw, sig) { const e = sdk.webhooks.constructEvent(raw, sig, WHSEC); const o = e.data.object as { id: string; object: string }; return { type: e.type, sessionId: o.object === 'checkout.session' ? o.id : undefined }; },
+      async refund(ref) { refunds.push(ref); },
+    };
+    return { provider, sessions, refunds };
+  }
+  const webhook = (app: Parameters<typeof request>[0], sessionId: string, secret = WHSEC) => {
+    const payload = JSON.stringify({ id: 'evt_1', object: 'event', type: 'checkout.session.completed', data: { object: { id: sessionId, object: 'checkout.session' } } });
+    const sig = sdk.webhooks.generateTestHeaderString({ payload, secret });
+    return request(app).post('/api/webhooks/stripe').set('Content-Type', 'application/json').set('Stripe-Signature', sig).send(payload);
+  };
+  async function signedBooking(app: Parameters<typeof request.agent>[0], plot: string) {
+    const g = await signIn(app, 'maryam@waab.ae');
+    const owner = await signIn(app, 'abdulla@waab.ae');
+    const start = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+    const id = (await g.post('/api/bookings').send({ spaceId: 's-sidr', plotIds: [plot], months: 2, start }).expect(201)).body.booking.id as string;
+    await owner.post(`/api/bookings/${id}/decision`).send({ approve: true }).expect(200);
+    await g.post(`/api/bookings/${id}/sign`).send({ signature: SIG }).expect(200);
+    return { g, id };
+  }
+
+  it('sends the grower to Stripe and activates only after Stripe confirms (webhook), once', async () => {
+    const f = fakeStripe();
+    const S = await makeApp({}, f.provider);
+    expect((await request(S.app).get('/api/bootstrap')).body.flags).toContain('stripe');
+    const { g, id } = await signedBooking(S.app, 'p4');
+
+    const pay = await g.post(`/api/bookings/${id}/pay`).send({}).expect(200);
+    expect(pay.body.checkoutUrl).toMatch(/^https:\/\/checkout\.stripe\.com\//);
+    expect(S.ctx.repo.get('bookings', id)!.status).toBe('signed'); // not paid just by clicking
+    const sessionId = [...f.sessions.keys()][0];
+
+    expect((await g.post(`/api/bookings/${id}/pay/confirm`).send({ sessionId }).expect(200)).body.status).toBe('pending');
+    await webhook(S.app, sessionId, 'whsec_wrongsecret').expect(400); // forged
+    expect(S.ctx.repo.get('bookings', id)!.status).toBe('signed');
+
+    f.sessions.get(sessionId)!.paid = true;
+    await webhook(S.app, sessionId).expect(200);
+    await webhook(S.app, sessionId).expect(200); // Stripe retries are harmless
+    expect((await g.post(`/api/bookings/${id}/pay/confirm`).send({ sessionId }).expect(200)).body.status).toBe('active');
+    expect(S.ctx.repo.get('bookings', id)!.status).toBe('active');
+    const pays = S.ctx.repo.list('payments', 'booking_id = ?', id);
+    expect(pays).toHaveLength(1);
+    expect(pays[0]).toMatchObject({ provider: 'stripe', ref: `pi_${sessionId}`, amount: 300, fee: 30, status: 'paid' });
+
+    // refunds go back through Stripe
+    const admin = await signIn(S.app, 'team@waab.ae');
+    await admin.post(`/api/admin/payments/${pays[0].id}/refund`).expect(200);
+    expect(f.refunds).toEqual([`pi_${sessionId}`]);
+    expect(S.ctx.repo.get('bookings', id)!.status).toBe('cancelled');
+    S.close();
+  });
+
+  it('refuses a paid session with the wrong amount or for another booking', async () => {
+    const f = fakeStripe();
+    const S = await makeApp({}, f.provider);
+    const a = await signedBooking(S.app, 'p6');
+    const b = await signedBooking(S.app, 'p7');
+    await a.g.post(`/api/bookings/${a.id}/pay`).send({}).expect(200);
+    const sessionA = [...f.sessions.keys()][0];
+    Object.assign(f.sessions.get(sessionA)!, { paid: true, amount: 1 });
+    await webhook(S.app, sessionA).expect(200); // acknowledged, but logged and not applied
+    expect(S.ctx.repo.get('bookings', a.id)!.status).toBe('signed');
+    await a.g.post(`/api/bookings/${a.id}/pay/confirm`).send({ sessionId: sessionA }).expect(409);
+    // a paid session for booking A can't activate booking B
+    f.sessions.get(sessionA)!.amount = S.ctx.repo.get('bookings', a.id)!.total;
+    await b.g.post(`/api/bookings/${b.id}/pay/confirm`).send({ sessionId: sessionA }).expect(409);
+    expect(S.ctx.repo.get('bookings', b.id)!.status).toBe('signed');
+    await b.g.post(`/api/bookings/${b.id}/pay/confirm`).send({ sessionId: 'not-a-session' }).expect(400);
+    S.close();
+  });
+
+  it('never allows live Stripe keys on the demo or outside production', () => {
+    const base = { NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40) };
+    expect(() => loadConfig({ ...base, DEMO_SITE: 'true', SEED_DEMO: 'true', STRIPE_SECRET_KEY: 'sk_live_abc123' })).toThrow(/Live Stripe/);
+    expect(() => loadConfig({ NODE_ENV: 'development', STRIPE_SECRET_KEY: 'sk_live_abc123' })).toThrow(/Live Stripe/);
+    expect(() => loadConfig({ STRIPE_SECRET_KEY: 'pk_test_publishable' })).toThrow(/STRIPE_SECRET_KEY/);
+    expect(loadConfig({ ...base, STRIPE_SECRET_KEY: 'sk_live_abc123' }).STRIPE_SECRET_KEY).toBe('sk_live_abc123');
   });
 });
 
