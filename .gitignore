@@ -6,3 +6,6 @@ backups
 *.db
 *.db-*
 coverage
+
+# secrets for pasting into a dashboard; never commit
+*.local.txt

@@ -38,6 +38,21 @@ How a payment works: Pay → Stripe Checkout → Stripe confirms (signed webhook
 
 Live keys (`sk_live_…`) are refused unless `NODE_ENV=production` with no demo data. Paying owners their share (Stripe Connect) is a later step: today Wa'ab collects the full amount and pays owners outside the app.
 
+## Roll back a bad deploy
+
+Render keeps every deploy: **waab-demo > Events**, pick the last good deploy, **Rollback**. That only changes code; the database stays as it is (migrations only add, so older code still runs on it). To undo a code change for good, `git revert` the commit and push.
+
+## Load testing
+
+`npm run loadtest -- <base-url> [timeScale] [userScale]` runs the same profile as `loadtest/k6.js` (ramp to 20 users, 50 users sustained, ramp down) with no extra tools, and stops early if 5xx > 5% for 2 minutes or p99 > 5x the baseline. `userScale 3` is the 3x stress test. If you have k6: `k6 run -e BASE=<url> loadtest/k6.js`.
+
+The API allows `RATE_LIMIT_MAX` requests per IP per 15 minutes, so test a local production build with the limit raised rather than the public site (which would just return 429):
+
+```
+NODE_ENV=production DEMO_SITE=true SEED_DEMO=true JWT_SECRET=<random 32+ chars> DB_PATH=/tmp/lt.db API_PORT=8899 APP_ORIGIN=http://localhost:8899 RATE_LIMIT_MAX=1000000 npm start
+npm run loadtest -- http://localhost:8899
+```
+
 ## Health and monitoring
 
 - **Liveness:** `GET /api/health` (the Docker HEALTHCHECK uses it).

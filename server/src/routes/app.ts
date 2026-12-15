@@ -112,7 +112,10 @@ export function appRoutes(ctx: Ctx) {
       const b = ownBooking(ctx, req, 'grower');
       expect(b, 'signed');
       const s = repo.get('spaces', b.spaceId);
-      const origin = `${req.protocol}://${req.get('host')}`;
+      // Send the grower back to the page they paid from: the app's configured address
+      // (in dev the API sits behind Vite on another port), otherwise this server.
+      const self = `${req.protocol}://${req.get('host')}`;
+      const origin = req.get('origin') === ctx.cfg.APP_ORIGIN ? ctx.cfg.APP_ORIGIN : self;
       const session = await ctx.payments.checkout(b, { origin, title: s ? `Wa'ab · ${s.name.en}` : "Wa'ab plot rental", email: req.user!.email });
       req.log.info({ booking: b.id, session: session.id }, 'checkout started');
       return res.json({ checkoutUrl: session.url });

@@ -71,7 +71,10 @@ export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL)
       },
     },
     crossOriginEmbedderPolicy: false,
+    xFrameOptions: { action: 'deny' }, // never shown inside another site's frame
   }));
+  // The app needs no camera, microphone, location or payment APIs in the page (Stripe runs on its own site).
+  app.use((_req, res, next) => { res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()'); next(); });
 
   /* ---------- system endpoints (before rate limiting) ---------- */
   app.get('/api/health', (_req, res) => {

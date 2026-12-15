@@ -35,6 +35,9 @@ export function stripeProvider(cfg: Config): PaymentProvider | null {
       const s = await stripe.checkout.sessions.create({
         mode: 'payment',
         currency: 'aed',
+        // Charge in AED only: no automatic conversion to the payer's local currency,
+        // so the amount we verify, the 10% commission and refunds are all in AED.
+        adaptive_pricing: { enabled: false },
         line_items: [{ quantity: 1, price_data: { currency: 'aed', unit_amount: Math.round(b.total * 100), product_data: { name: title, description: `${b.id} · ${b.months} month(s) from ${b.start}` } } }],
         customer_email: email || undefined,
         client_reference_id: b.id,
@@ -54,8 +57,9 @@ export function stripeProvider(cfg: Config): PaymentProvider | null {
       return {
         paid: s.payment_status === 'paid',
         bookingId: s.metadata?.bookingId,
-        amount: (s.amount_total ?? 0) / 100,
-        currency: s.currency ?? '',
+        // If Stripe converted to the payer's currency, compare against the original (source) amount.
+        amount: (s.currency_conversion?.amount_total ?? s.amount_total ?? 0) / 100,
+        currency: s.currency_conversion?.source_currency ?? s.currency ?? '',
         ref: pi?.id ?? (typeof s.payment_intent === 'string' ? s.payment_intent : undefined),
         method: pm?.card?.wallet?.type === 'apple_pay' ? 'applepay' : 'card',
       };

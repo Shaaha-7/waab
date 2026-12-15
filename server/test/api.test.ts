@@ -45,6 +45,8 @@ describe('system', () => {
     expect(r.headers['x-content-type-options']).toBe('nosniff');
     expect(r.headers['x-powered-by']).toBeUndefined();
     expect(r.headers['x-request-id']).toMatch(/^[\w-]{8,}$/);
+    expect(r.headers['x-frame-options']).toBe('DENY');
+    expect(r.headers['permissions-policy']).toContain('camera=()');
   });
   it('echoes a valid incoming request id', async () => {
     const r = await request(A.app).get('/api/health').set('x-request-id', 'trace-abc-12345');
@@ -136,6 +138,28 @@ describe('data scoping', () => {
     const others = r.body.db.users.filter((u: { id: string }) => u.id !== 'u-grower');
     expect(others.every((u: { email: string }) => u.email === '')).toBe(true);
     expect(JSON.stringify(r.body)).not.toContain('password');
+  });
+  it('a grower cannot touch another grower’s booking (IDOR)', async () => {
+    const omar = await signIn(A.app, 'omar@waab.ae');
+    const theirs = ['WB-1012', 'WB-1019']; // Maryam's bookings: active and approved
+    const sig = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    for (const id of theirs) {
+      const b = A.ctx.repo.get('bookings', id);
+      expect(b?.growerId).toBe('u-grower');
+      const before = JSON.stringify(b);
+      const tries = [
+        omar.post(`/api/bookings/${id}/cancel`),
+        omar.post(`/api/bookings/${id}/sign`).send({ signature: sig }),
+        omar.post(`/api/bookings/${id}/pay`).send({ method: 'card' }),
+        omar.post(`/api/bookings/${id}/pay/confirm`).send({ sessionId: 'cs_test_abcdefghijklmnop' }),
+        omar.patch(`/api/bookings/${id}/crop`).send({ crop: 'mine now' }),
+        omar.post(`/api/bookings/${id}/logs`).send({ stage: 'sowing', note: 'x' }),
+        omar.post(`/api/bookings/${id}/review`).send({ stars: 1 }),
+        omar.post('/api/complaints').send({ subject: 'x x x', body: 'about a booking that is not mine', bookingId: id }),
+      ];
+      for (const r of await Promise.all(tries)) expect([403, 404]).toContain(r.status);
+      expect(JSON.stringify(A.ctx.repo.get('bookings', id))).toBe(before); // nothing changed
+    }
   });
 });
 
@@ -445,6 +469,27 @@ describe('operations', () => {
     expect(readdirSync(dir).filter((f) => f.endsWith('.db'))).toHaveLength(2);
     rmSync(dir, { recursive: true, force: true });
   });
+  it('restore drill: a backup restored with the real script boots the app with all data', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'waab-restore-'));
+    const { file } = backupNow(A.ctx.repo.raw, dir, 2);
+    const target = join(dir, 'restored.db');
+    const { execFileSync } = await import('node:child_process');
+    const out = execFileSync(process.execPath, ['--import', 'tsx', 'server/src/scripts/restore.ts', file], {
+      env: { ...process.env, NODE_ENV: 'test', DB_PATH: target, LOG_LEVEL: 'silent' }, encoding: 'utf8',
+    });
+    expect(out).toContain('Restored');
+    const R = await makeApp({ DB_PATH: target, SEED_DEMO: 'false' });
+    for (const t of ['users', 'spaces', 'bookings', 'payments', 'reviews']) {
+      expect(R.ctx.repo.list(t as 'users').length).toBe(A.ctx.repo.list(t as 'users').length);
+    }
+    const g = await signIn(R.app, 'maryam@waab.ae'); // passwords survive the restore
+    expect((await g.get('/api/bootstrap').expect(200)).body.db.bookings.length).toBeGreaterThan(0);
+    R.close();
+    // a corrupt file is refused and nothing is overwritten
+    const bad = join(dir, 'bad.db'); (await import('node:fs')).writeFileSync(bad, 'not a database');
+    expect(() => execFileSync(process.execPath, ['--import', 'tsx', 'server/src/scripts/restore.ts', bad], { env: { ...process.env, NODE_ENV: 'test', DB_PATH: target }, stdio: 'pipe' })).toThrow();
+    rmSync(dir, { recursive: true, force: true });
+  }, 30000);
   it('background jobs retry with backoff until they succeed', async () => {
     const jobs = createJobs(silent, { baseDelayMs: 5, maxAttempts: 4 });
     let calls = 0;

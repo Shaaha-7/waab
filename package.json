@@ -12,7 +12,8 @@
     "build": "npm run typecheck && vite build",
     "start": "tsx server/src/index.ts",
     "backup": "tsx server/src/scripts/backup.ts",
-    "restore": "tsx server/src/scripts/restore.ts"
+    "restore": "tsx server/src/scripts/restore.ts",
+    "loadtest": "node loadtest/run.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
