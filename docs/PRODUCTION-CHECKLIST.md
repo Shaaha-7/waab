@@ -32,16 +32,17 @@ The test machine is stronger than a Render instance (the free plan has 0.1 CPU),
 | Server-side validation | ✅ | zod schema on every route; parameterised SQL only |
 | Dependency audit | ✅ | `npm audit --omit=dev`: 0 vulnerabilities, run in CI on every push |
 | Payments | ✅ | Booking activates only after Stripe confirms (signed webhook or server re-check); amount, currency and booking must match; live keys refused on the demo. Real Stripe test payment and refund verified |
-| OWASP ZAP baseline scan | ⏳ | Needs Docker running locally (`docker run -t zaproxy/zap-stable zap-baseline.py -t <url>`) |
+| OWASP ZAP baseline scan | ✅ | Runs in CI on every push against the running app: 62 checks pass, 0 failures. 4 warnings reviewed and recorded with reasons in `.zap/rules.tsv`; any new warning fails CI |
 
 ## 3. Functional, API, frontend
 
 | Item | Status | Evidence |
 |---|---|---|
-| API tests | ✅ | 40 tests (supertest): auth, malformed JSON, missing fields, tampered token, 400/401/403/404, booking → sign → pay, Stripe webhook signatures, reviews, reminders, backups |
-| End-to-end in a browser | ⚠️ | Flows checked by hand in a browser each release; no automated Playwright suite yet |
+| API tests | ✅ | 42 tests (supertest): auth, malformed JSON, missing fields, tampered token, 400/401/403/404, booking → sign → pay, Stripe webhook signatures, reviews, reminders, backups |
+| End-to-end in a browser | ✅ | Playwright on every push: new grower signs up → books → owner approves → sign → pay → review; language switch; sign-in protection |
 | Core Web Vitals (live) | ✅ | LCP 1.1 s, CLS 0.004, 107 KB total over 5 requests, Brotli, hashed assets cached 1 year |
-| Accessibility / cross-browser | ⏳ | Labels, RTL/LTR and mobile layout done by hand; no axe or Safari/Firefox run yet |
+| Accessibility | ✅ | axe-core WCAG 2.1 A/AA on 15 screens in Arabic and English: no serious or critical issues (contrast, ARIA roles and labels fixed); keyboard-only sign-in tested |
+| Cross-browser and mobile | ✅ | The same journey passes in Chromium, Firefox, WebKit (Safari's engine), Pixel 7 and iPhone 14 sizes |
 
 ## 4. Operations
 
@@ -49,6 +50,6 @@ The test machine is stronger than a Render instance (the free plan has 0.1 CPU),
 |---|---|---|
 | Health check | ✅ | `/api/health` checks the database; Render uses it before routing traffic |
 | Generic errors, private stack traces | ✅ | Clients get `{ error: { code, message }, requestId }`; full stack is logged with the same request id |
-| Error tracking / alerts | ⚠️ | Error-spike alert to `ALERT_WEBHOOK_URL` (e.g. Slack) and `/metrics`. Not yet connected to Sentry |
+| Error tracking / alerts | ✅ | Sentry for server 500s and browser crashes (route, request id, user id; no personal data), switched on by `SENTRY_DSN`. Plus the error-spike webhook and `/metrics` |
 | Backups | ⚠️ | `VACUUM INTO` backups with retention and an integrity-checked restore script, tested end to end (backup → restore → app boots with all data). Off on the demo (no disk). Point-in-time recovery needs managed PostgreSQL |
 | Rollback | ✅ | One click in Render (Events > Rollback); see RUNBOOK |

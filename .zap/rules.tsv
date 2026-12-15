@@ -1,9 +1,9 @@
 # ZAP baseline rules (tab separated): id, IGNORE|INFO|WARN|FAIL, reason.
-# Unlisted rules use the default WARN: reported in the artifact but not blocking. FAIL blocks CI.
+# Unlisted rules default to WARN. Any WARN or FAIL fails CI, so a new finding must be fixed or triaged here with a reason.
 10020	FAIL	Anti-clickjacking header missing
 10021	FAIL	X-Content-Type-Options missing
 10038	FAIL	Content Security Policy header missing
-10055	WARN	CSP allows inline styles (React style props); scripts stay strict
+10055	INFO	CSP allows inline styles (React style props); scripts stay strict
 10096	IGNORE	Timestamp disclosure: asset hashes and dates, not secrets
 10109	IGNORE	Modern web application: informational only
 40012	FAIL	Cross-site scripting (reflected)
@@ -11,3 +11,6 @@
 90022	FAIL	Application error disclosure
 10023	FAIL	Debug error messages
 10027	INFO	Suspicious comments: found in minified library code
+10049	IGNORE	Non-storable content: HTML and API responses are no-cache on purpose; hashed assets are cached for a year
+90003	INFO	Subresource integrity: only the Google Fonts stylesheet lacks it; Google serves per-browser CSS, so no fixed hash exists
+90004	IGNORE	Cross-Origin-Embedder-Policy: not needed (no SharedArrayBuffer) and would block Google Fonts
