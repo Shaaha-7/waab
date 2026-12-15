@@ -26,9 +26,9 @@ export function authRoutes(ctx: Ctx) {
   })), h(async (req, res) => {
     if (!ctx.flags.has('signup')) throw new AppError(503, 'disabled', 'Sign-up is temporarily closed');
     const { name, email, phone, role, password } = req.body;
-    if (ctx.repo.userByEmail(email)) throw conflict('An account with this email already exists');
+    if (await ctx.repo.userByEmail(email)) throw conflict('An account with this email already exists');
     const user = { id: newId('u-'), name, email, phone, role, verified: false, suspended: false, joined: now() };
-    ctx.repo.createUser(user, await hashPassword(password));
+    await ctx.repo.createUser(user, await hashPassword(password));
     ctx.log.info({ userId: user.id, role }, 'user registered');
     setSession(res, ctx.cfg, user);
     res.status(201).json({ user });

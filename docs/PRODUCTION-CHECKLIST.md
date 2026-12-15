@@ -38,7 +38,7 @@ The test machine is stronger than a Render instance (the free plan has 0.1 CPU),
 
 | Item | Status | Evidence |
 |---|---|---|
-| API tests | ✅ | 42 tests (supertest): auth, malformed JSON, missing fields, tampered token, 400/401/403/404, booking → sign → pay, Stripe webhook signatures, reviews, reminders, backups |
+| API tests | ✅ | 42 tests (supertest): auth, malformed JSON, missing fields, tampered token, 400/401/403/404, booking → sign → pay, Stripe webhook signatures, reviews, reminders, migrations, concurrent bookings (on embedded Postgres) |
 | End-to-end in a browser | ✅ | Playwright on every push: new grower signs up → books → owner approves → sign → pay → review; language switch; sign-in protection |
 | Core Web Vitals (live) | ✅ | LCP 1.1 s, CLS 0.004, 107 KB total over 5 requests, Brotli, hashed assets cached 1 year |
 | Accessibility | ✅ | axe-core WCAG 2.1 A/AA on 15 screens in Arabic and English: no serious or critical issues (contrast, ARIA roles and labels fixed); keyboard-only sign-in tested |
@@ -51,5 +51,5 @@ The test machine is stronger than a Render instance (the free plan has 0.1 CPU),
 | Health check | ✅ | `/api/health` checks the database; Render uses it before routing traffic |
 | Generic errors, private stack traces | ✅ | Clients get `{ error: { code, message }, requestId }`; full stack is logged with the same request id |
 | Error tracking / alerts | ✅ | Sentry for server 500s and browser crashes (route, request id, user id; no personal data), switched on by `SENTRY_DSN`. Plus the error-spike webhook and `/metrics` |
-| Backups | ⚠️ | `VACUUM INTO` backups with retention and an integrity-checked restore script, tested end to end (backup → restore → app boots with all data). Off on the demo (no disk). Point-in-time recovery needs managed PostgreSQL |
+| Backups | ✅ | Neon Postgres point-in-time restore (history window per plan); restore steps in the runbook. Optional off-site `pg_dump` |
 | Rollback | ✅ | One click in Render (Events > Rollback); see RUNBOOK |

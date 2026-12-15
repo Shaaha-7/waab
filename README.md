@@ -28,11 +28,10 @@ This starts the web app on http://localhost:5180 and the API on http://localhost
 | Command | What it does |
 |---|---|
 | `npm run dev` | web + API with auto-reload |
-| `npm test` | API test suite (security, RBAC, booking flow, backups...) |
+| `npm test` | API test suite (security, RBAC, booking flow, concurrency...) |
 | `npm run typecheck` | type-check web and server |
 | `npm run build` | type-check + production web build |
 | `npm start` | run the API (serves the built app when `NODE_ENV=production`) |
-| `npm run backup` / `npm run restore -- <file>` | database backup / restore |
 
 Docs: [Architecture & security model](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Runbook](docs/RUNBOOK.md)
 
@@ -61,9 +60,8 @@ src/
 server/
   src/app.ts          middleware chain: request id, logs, metrics, helmet, rate limit, CSRF, auth
   src/routes/         auth, app (grower/owner), admin; every write validated + role-checked
-  src/db.ts           SQLite storage, migrations, indexes, transactions
+  src/db.ts           Postgres storage (Neon; PGlite in dev/tests), migrations, indexes, transactions
   src/context.ts      role-scoped data (what each user may see)
   src/jobs.ts         background jobs with retry + backoff
-  src/backup.ts       scheduled backups;  scripts/ backup + restore
   test/api.test.ts    API tests
 ```

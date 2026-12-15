@@ -63,6 +63,17 @@ jobs:
     name: OWASP ZAP baseline scan
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Production mode needs a real Postgres (as on Render with Neon); a throwaway one here.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: waab
+          POSTGRES_PASSWORD: waab-ci-only
+          POSTGRES_DB: waab
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U waab" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -74,9 +85,10 @@ jobs:
       - name: Start the app (production mode, demo data)
         run: |
           NODE_ENV=production DEMO_SITE=true SEED_DEMO=true JWT_SECRET=$(openssl rand -hex 32) \
-          DB_PATH=/tmp/zap.db API_PORT=8787 APP_ORIGIN=http://localhost:8787 BACKUP_INTERVAL_HOURS=0 \
+          DATABASE_URL=postgresql://waab:waab-ci-only@localhost:5432/waab API_PORT=8787 APP_ORIGIN=http://localhost:8787 \
           RATE_LIMIT_MAX=100000 LOG_LEVEL=warn nohup npx tsx server/src/index.ts > /tmp/server.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8787/api/health && break; sleep 1; done
+          curl -sf http://localhost:8787/api/health || { cat /tmp/server.log; exit 1; }
       - name: ZAP baseline (passive scan of every page and API route it finds)
         run: |
           mkdir -p zap && chmod 777 zap && cp .zap/rules.tsv zap/

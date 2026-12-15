@@ -81,14 +81,14 @@ export function stripeProvider(cfg: Config): PaymentProvider | null {
  * webhook and the browser's return trip may both arrive, and only the first
  * one changes anything. Amount and currency must match the booking exactly.
  */
-export function applyVerifiedPayment(ctx: Ctx, v: VerifiedPayment, expectBookingId?: string) {
+export async function applyVerifiedPayment(ctx: Ctx, v: VerifiedPayment, expectBookingId?: string) {
   const { repo } = ctx;
   if (!v.paid) throw conflict('Payment not completed');
   if (!v.bookingId || (expectBookingId && v.bookingId !== expectBookingId)) throw conflict('Payment does not belong to this booking');
-  return repo.tx(() => {
-    const b = repo.get('bookings', v.bookingId!);
+  return repo.tx(async () => {
+    const b = await repo.get('bookings', v.bookingId!);
     if (!b) throw conflict('Booking not found for payment');
-    const existing = repo.list('payments', 'booking_id = ?', b.id).find((p) => p.ref && p.ref === v.ref);
+    const existing = (await repo.list('payments', 'booking_id = ?', b.id)).find((p) => p.ref && p.ref === v.ref);
     if (existing || b.status === 'active' || b.status === 'completed') return { booking: b, already: true };
     if (b.status !== 'signed') {
       ctx.log.error({ booking: b.id, status: b.status, ref: v.ref }, 'paid checkout for a booking that is not awaiting payment: refund manually');
@@ -99,11 +99,11 @@ export function applyVerifiedPayment(ctx: Ctx, v: VerifiedPayment, expectBooking
       throw conflict('Payment amount does not match the booking');
     }
     b.status = 'active'; b.paidAt = now();
-    repo.put('bookings', b);
-    setPlots(ctx, b, 'rented');
-    repo.put('payments', { id: newId('TX-'), bookingId: b.id, amount: b.total, fee: Math.round(b.total * COMMISSION), method: v.method, date: now(), status: 'paid', provider: 'stripe', ref: v.ref });
-    notify(ctx, b.ownerId, `دفعة مستلمة ${b.id} · Payment received`, `${b.total} AED`);
-    notify(ctx, b.growerId, `تم الدفع ${b.id} · Payment confirmed`, 'قطعتك نشطة الآن. · Your plot is now active.');
+    await repo.put('bookings', b);
+    await setPlots(ctx, b, 'rented');
+    await repo.put('payments', { id: newId('TX-'), bookingId: b.id, amount: b.total, fee: Math.round(b.total * COMMISSION), method: v.method, date: now(), status: 'paid', provider: 'stripe', ref: v.ref });
+    await notify(ctx, b.ownerId, `دفعة مستلمة ${b.id} · Payment received`, `${b.total} AED`);
+    await notify(ctx, b.growerId, `تم الدفع ${b.id} · Payment confirmed`, 'قطعتك نشطة الآن. · Your plot is now active.');
     ctx.log.info({ booking: b.id, ref: v.ref }, 'payment confirmed by provider');
     return { booking: b, already: false };
   });

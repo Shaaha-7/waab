@@ -4,16 +4,17 @@
 
 1. CI must be green (type-check, tests, build, audit).
 2. Build the image: `docker build -t waab:<version> .`
-3. Run with a persistent volume and secrets from your secret manager:
+3. Run with secrets from your secret manager. `DATABASE_URL` is the Neon branch's **pooled** connection string (`?sslmode=require`):
    ```
-   docker run -d --name waab -p 8787:8787 -v waab-data:/data \
-     -e JWT_SECRET=... -e APP_ORIGIN=https://app.waab.ae -e TRUST_PROXY=true \
+   docker run -d --name waab -p 8787:8787 \
+     -e DATABASE_URL=... -e JWT_SECRET=... -e APP_ORIGIN=https://app.waab.ae -e TRUST_PROXY=true \
      -e METRICS_TOKEN=... -e ALERT_WEBHOOK_URL=... waab:<version>
    ```
-4. Check `GET /api/health` returns `{"status":"ok"}`.
-5. Roll back = run the previous image tag on the same volume.
+   On start the server applies pending migrations (under a lock, so several instances can start together) and refuses to run if the database is unreachable.
+4. Check `GET /api/health` returns `{"status":"ok","db":true}`.
+5. Roll back = run the previous image tag. Migrations only add, so older code still runs on the newer schema.
 
-Put the app behind HTTPS (load balancer or reverse proxy) and set `TRUST_PROXY=true` so rate limits see real client IPs. Run a single instance while on SQLite.
+Put the app behind HTTPS (load balancer or reverse proxy) and set `TRUST_PROXY=true` so rate limits see real client IPs. More than one instance is fine for the database; the in-process job queue and rate limits are per instance.
 
 ## Free public demo (Render)
 
@@ -23,7 +24,9 @@ Put the app behind HTTPS (load balancer or reverse proxy) and set `TRUST_PROXY=t
 2. **New > Blueprint**, pick the `waab` repo, and apply. Render creates the random `JWT_SECRET` itself.
 3. After the first build (a few minutes), open the `https://waab-demo….onrender.com` address it shows.
 
-Demo limits: no persistent disk (data resets on every restart or deploy), the service sleeps after ~15 minutes idle (the next visit takes about a minute), and the demo accounts are public. `DEMO_SITE=true` is what lets demo data run in production mode; never set it for real users.
+4. **Database:** in the Neon console open the branch, **Connect**, choose **Pooled connection**, copy the string, and paste it in Render as `DATABASE_URL` (**waab-demo > Environment**). Save; Render redeploys. The first boot creates the tables and seeds the demo data once.
+
+Demo limits: data persists in Neon (demo data is seeded only into an empty database, so visitors' changes stay until you reset it; see Backups and restore), the service sleeps after ~15 minutes idle (the next visit takes about a minute), and the demo accounts are public. `DEMO_SITE=true` is what lets demo data run in production mode; never set it for real users.
 
 ## Payments (Stripe)
 
@@ -49,7 +52,7 @@ Render keeps every deploy: **waab-demo > Events**, pick the last good deploy, **
 The API allows `RATE_LIMIT_MAX` requests per IP per 15 minutes, so test a local production build with the limit raised rather than the public site (which would just return 429):
 
 ```
-NODE_ENV=production DEMO_SITE=true SEED_DEMO=true JWT_SECRET=<random 32+ chars> DB_PATH=/tmp/lt.db API_PORT=8899 APP_ORIGIN=http://localhost:8899 RATE_LIMIT_MAX=1000000 npm start
+NODE_ENV=production DEMO_SITE=true SEED_DEMO=true JWT_SECRET=<random 32+ chars> DATABASE_URL=<a test database, never production> API_PORT=8899 APP_ORIGIN=http://localhost:8899 RATE_LIMIT_MAX=1000000 npm start
 npm run loadtest -- http://localhost:8899
 ```
 
@@ -87,12 +90,15 @@ Without `SENTRY_DSN` nothing is loaded or sent; the error-spike webhook (`ALERT_
 
 ## Backups and restore
 
-- Automatic: every `BACKUP_INTERVAL_HOURS` into `BACKUP_DIR`, keeping the last `BACKUP_KEEP`. **Copy `BACKUP_DIR` off the machine** (S3 or similar) on a schedule.
-- Manual: `npm run backup`
-- Restore (also practise it monthly on a staging copy):
-  1. Stop the server.
-  2. `npm run restore -- backups/waab-<timestamp>.db` (checks integrity first and keeps the old file as `*.before-restore`).
-  3. Start the server and check `/api/health`, then sign in as an admin and spot-check recent bookings.
+The database is Neon Postgres, which keeps a change history for every branch (point-in-time restore). Check the history (restore) window in the Neon project's settings; it depends on the plan and is the furthest back you can restore.
+
+- **Restore to a moment in time** (also practise it monthly):
+  1. Neon console > the branch > **Restore** > pick a timestamp just before the problem.
+  2. Neon keeps the pre-restore state as a backup branch, so a restore can itself be undone.
+  3. Open connections drop for a moment and the app reconnects by itself (the connection string stays the same). Restart the service anyway to clear its in-memory cache, then check `/api/health`, then sign in as an admin and spot-check recent bookings.
+- **Look before restoring:** create a child branch from a past timestamp and open it in the Neon SQL editor; nothing touches the live data.
+- **Off-site copy (optional):** `pg_dump "$DATABASE_URL" -Fc -f waab-<date>.dump` with the direct (non-pooled) connection string, stored somewhere private. Restore one with `pg_restore --clean --no-owner -d "$DATABASE_URL" waab-<date>.dump`.
+- **Reset the public demo to fresh demo data:** empty the tables (Neon SQL editor: `TRUNCATE users, spaces, bookings, payments, complaints, notices, advisors, articles, questions, reviews, meta;`) and restart the service; with `SEED_DEMO=true` it seeds again.
 
 ## Rotate the session secret
 

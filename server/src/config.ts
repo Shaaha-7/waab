@@ -11,7 +11,10 @@ const bool = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' |
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8787),
-  DB_PATH: z.string().default('data/waab.db'),
+  // PostgreSQL connection string (Neon: the pooled one, with sslmode=require). Required in production.
+  DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\/\S+$/, 'Must be a postgres:// connection string').optional(),
+  // Without DATABASE_URL (development and tests): embedded Postgres (PGlite) in this folder, or ':memory:'.
+  DB_PATH: z.string().default('data/pglite'),
   JWT_SECRET: z.string().min(32).default('dev-only-secret-change-me-dev-only-secret'),
   SESSION_DAYS: z.coerce.number().int().min(1).max(90).default(7),
   APP_ORIGIN: z.string().url().default('http://localhost:5180'),
@@ -27,9 +30,6 @@ const schema = z.object({
   SENTRY_DSN: z.string().url().regex(/^https:\/\/[\w]+@[\w.-]+\/\d+$/, 'Expected a Sentry DSN').optional(),
   ALERT_5XX_THRESHOLD: z.coerce.number().int().min(1).default(10),
   ALERT_WINDOW_MIN: z.coerce.number().int().min(1).default(5),
-  BACKUP_DIR: z.string().default('backups'),
-  BACKUP_INTERVAL_HOURS: z.coerce.number().min(0).default(24),
-  BACKUP_KEEP: z.coerce.number().int().min(1).default(14),
   FLAGS: z.string().default('payments,signup,guidance'),
   RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
@@ -56,6 +56,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const c = parsed.data;
   const prod = c.NODE_ENV === 'production';
   if (prod && c.JWT_SECRET === DEV_SECRET) throw new Error('JWT_SECRET must be set in production');
+  if (prod && !c.DATABASE_URL) throw new Error('DATABASE_URL must be set in production (the embedded database is for development and tests only)');
   if (prod && c.SEED_DEMO && !c.DEMO_SITE) throw new Error('SEED_DEMO must not be enabled in production (set DEMO_SITE=true only for a throwaway demo site)');
   const live = /^(sk|rk)_live_/.test(c.STRIPE_SECRET_KEY ?? '');
   if (live && (!prod || c.DEMO_SITE || c.SEED_DEMO)) throw new Error('Live Stripe keys are only allowed in production without demo data (use sk_test_ keys)');
