@@ -33,6 +33,62 @@ jobs:
           name: web-dist
           path: dist
 
+  e2e:
+    name: browser tests (Chromium, Firefox, WebKit, mobile) + accessibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Build web app
+        run: npx vite build
+      - name: Playwright
+        run: npx playwright test
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
+
+  zap:
+    name: OWASP ZAP baseline scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx vite build
+      - name: Start the app (production mode, demo data)
+        run: |
+          NODE_ENV=production DEMO_SITE=true SEED_DEMO=true JWT_SECRET=$(openssl rand -hex 32) \
+          DB_PATH=/tmp/zap.db API_PORT=8787 APP_ORIGIN=http://localhost:8787 BACKUP_INTERVAL_HOURS=0 \
+          RATE_LIMIT_MAX=100000 LOG_LEVEL=warn nohup npx tsx server/src/index.ts > /tmp/server.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/api/health && break; sleep 1; done
+      - name: ZAP baseline (passive scan of every page and API route it finds)
+        run: |
+          mkdir -p zap && chmod 777 zap && cp .zap/rules.tsv zap/
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost:8787 -j -c rules.tsv -r report.html -J report.json -m 2
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: zap-report
+          path: zap
+          retention-days: 14
+
   docker:
     needs: check
     if: github.ref == 'refs/heads/main'

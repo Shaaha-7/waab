@@ -53,6 +53,21 @@ NODE_ENV=production DEMO_SITE=true SEED_DEMO=true JWT_SECRET=<random 32+ chars> 
 npm run loadtest -- http://localhost:8899
 ```
 
+## Error tracking (Sentry)
+
+1. Create a free account at sentry.io, then a project (platform: Node.js). Copy its **DSN** from Settings > Client Keys.
+2. Set `SENTRY_DSN` in Render (waab-demo > Environment) or `.env`. One DSN covers the server and the browser.
+3. Every 500 on the server and every crash in the page is sent with the route, request id and user id (the request id matches the server log line). No cookies, headers, request bodies, emails or names are sent.
+4. In Sentry, add an alert rule (Alerts > Create > Issues) to email you on new issues.
+
+Without `SENTRY_DSN` nothing is loaded or sent; the error-spike webhook (`ALERT_WEBHOOK_URL`) still works.
+
+## Browser tests and security scan
+
+- `npm run e2e` builds the app and runs Playwright in Chromium, Firefox, WebKit (Safari's engine), and Pixel and iPhone sizes: sign up, book, owner approves, sign, pay, review; language switching; sign-in protection; axe accessibility checks (WCAG 2.1 AA) on 15 screens in both languages; keyboard-only sign-in. First time: `npx playwright install chromium firefox webkit`.
+- A failed run leaves a trace: `npx playwright show-report`.
+- CI runs both on every push, plus an OWASP ZAP baseline scan of the running app. The ZAP report is attached to each CI run as `zap-report`. Rules that block the build are in `.zap/rules.tsv`.
+
 ## Health and monitoring
 
 - **Liveness:** `GET /api/health` (the Docker HEALTHCHECK uses it).

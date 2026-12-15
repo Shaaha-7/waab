@@ -31,3 +31,6 @@ services:
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
+      # Sentry error tracking (optional): the project's DSN, from sentry.io > Settings > Client Keys.
+      - key: SENTRY_DSN
+        sync: false

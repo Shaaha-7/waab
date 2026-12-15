@@ -62,7 +62,7 @@ export default function AdminOverview() {
           <h2>{t('funnel')}</h2>
           <div className="funnel">
             {funnel.map((f, i) => (
-              <div key={f.s} className="fn-row" style={{ width: `${40 + (f.n / maxF) * 60}%`, opacity: 1 - i * 0.12 }}>
+              <div key={f.s} className="fn-row" style={{ width: `${40 + (f.n / maxF) * 60}%`, background: `color-mix(in srgb, var(--forest) ${100 - i * 12}%, var(--olive))` }}>
                 <span>{t(`s_${f.s}` as TKey)}</span><b>{num(f.n)}</b>
               </div>
             ))}

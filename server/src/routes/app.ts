@@ -4,6 +4,7 @@ import type { Booking, Review, Space } from '../../../src/types';
 import { REVIEWABLE } from '../../../src/shared/ratings';
 import { COMMISSION, makePlots } from '../../../src/shared/seed';
 import type { Ctx } from '../context';
+import { sentryEnvironment } from '../sentry';
 import { bootstrap, newId, notify, now, refreshRating, setPlots } from '../context';
 import { requireAuth, requireRole } from '../auth';
 import { AppError, badRequest, conflict, forbidden, h, notFound } from '../errors';
@@ -46,7 +47,9 @@ export function appRoutes(ctx: Ctx) {
 
   r.get('/bootstrap', (req, res) => {
     res.set('Cache-Control', 'private, no-store');
-    res.json({ db: bootstrap(ctx, req.user), me: req.user ?? null, flags: [...ctx.flags, ...(ctx.cfg.SEED_DEMO ? ['demo'] : [])] });
+    res.json({ db: bootstrap(ctx, req.user), me: req.user ?? null, flags: [...ctx.flags, ...(ctx.cfg.SEED_DEMO ? ['demo'] : [])],
+      // Browser error tracking: the DSN is public by design (it only allows sending events).
+      monitoring: ctx.cfg.SENTRY_DSN ? { dsn: ctx.cfg.SENTRY_DSN, environment: sentryEnvironment(ctx.cfg) } : null });
   });
 
   /* ---------- grower: bookings ---------- */

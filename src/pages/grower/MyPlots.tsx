@@ -62,7 +62,7 @@ function PlotTracker({ b }: { b: Booking }) {
           <div className="journal">
             <div className="row between"><h3>{t('journal')}</h3><button className="btn small" onClick={() => setLogOpen(true)}><Plus size={15} />{t('addLog')}</button></div>
             {b.logs.length === 0 ? <p className="muted">{t('noLogs')}</p> : (
-              <ul>
+              <ul tabIndex={0} aria-label={t('journal')}>
                 {[...b.logs].reverse().map((l) => (
                   <li key={l.id}><span className={`badge leaf`}>{t(`st_${l.stage}` as TKey)}</span><p>{l.note}</p><time>{date(l.date)}</time></li>
                 ))}

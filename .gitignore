@@ -9,3 +9,6 @@ coverage
 
 # secrets for pasting into a dashboard; never commit
 *.local.txt
+playwright-report
+test-results
+zap

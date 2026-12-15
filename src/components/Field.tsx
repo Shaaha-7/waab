@@ -64,7 +64,7 @@ export function FieldArt({ space, interactive, selected = [], onToggle, labels, 
   space.plots.forEach((p) => byIndex.set(Number(p.id.slice(1)), p));
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className={`field ${className ?? ''}`} role={interactive ? 'group' : 'img'} aria-label="field">
+    <svg viewBox={`0 0 ${W} ${H}`} className={`field ${className ?? ''}`} role={interactive ? 'group' : 'img'} aria-label={`${t('fieldMap')}${'plots' in space && space.plots?.length ? ` · ${space.plots.filter((p) => p.status === 'available').length}/${space.plots.length} ${t('available')}` : ''}`}>
       <defs>
         <radialGradient id={`sun${uid}`} cx="80%" cy="0%" r="90%">
           <stop offset="0%" stopColor="#fff3c4" stopOpacity=".55" />
@@ -114,9 +114,9 @@ export function FieldArt({ space, interactive, selected = [], onToggle, labels, 
             onClick={handle}
             onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), handle())}
             tabIndex={clickable ? 0 : -1}
-            role={clickable ? 'button' : undefined}
+            role={clickable ? 'button' : interactive && plot ? 'img' : undefined}
             aria-pressed={clickable ? !!sel : undefined}
-            aria-label={plot ? `${plot.label} ${t((status === "available" ? "available" : status === "reserved" ? "reserved" : "rented") as TKey)}` : undefined}
+            aria-label={plot && (clickable || interactive) ? `${plot.label} ${t((status === "available" ? "available" : status === "reserved" ? "reserved" : "rented") as TKey)}` : undefined}
           >
             <rect x={c.x} y={c.y} width={c.w} height={c.h} rx="3" fill={fill} />
             {status === 'rented' && !off && <rect x={c.x} y={c.y} width={c.w} height={c.h} rx="3" fill="#1f3312" opacity=".38" />}

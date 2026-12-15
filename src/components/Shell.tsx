@@ -74,7 +74,7 @@ export function Shell() {
           </div>
           <div className="top-actions">
             <LangSwitch />
-            <button className="icon-btn bell" onClick={() => setBell(true)} aria-label={t('notifications')}>
+            <button className="icon-btn bell" onClick={() => setBell(true)} aria-label={unread > 0 ? `${t('notifications')} ${unread}` : t('notifications')}>
               <Bell size={19} />{unread > 0 && <em>{unread}</em>}
             </button>
             <Avatar name={me.name} hue={me.role === 'owner' ? 40 : me.role === 'admin' ? 200 : 90} />

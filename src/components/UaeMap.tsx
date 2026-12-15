@@ -13,7 +13,7 @@ const X = (lng: number) => ((lng - 51.3) / 5.4) * 540;
 const Y = (lat: number) => ((26.3 - lat) / 3.9) * 390;
 
 export function UaeMap({ spaces, active, onPick, pin, onPin }: { spaces: Space[]; active?: string; onPick?: (s: Space) => void; pin?: { lat: number; lng: number }; onPin?: (p: { lat: number; lng: number }) => void }) {
-  const { L, money } = useI18n();
+  const { L, money, t } = useI18n();
   const d = 'M' + OUTLINE.map(([lng, lat]) => `${X(lng).toFixed(1)} ${Y(lat).toFixed(1)}`).join(' L ') + ' Z';
   const click = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!onPin) return;
@@ -34,7 +34,7 @@ export function UaeMap({ spaces, active, onPick, pin, onPin }: { spaces: Space[]
         const free = s.plots.filter((p) => p.status === 'available').length;
         const on = active === s.id;
         return (
-          <g key={s.id} transform={`translate(${X(s.lng)} ${Y(s.lat)})`} className={`map-pin ${on ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); onPick?.(s); }} role="button" tabIndex={0} aria-label={L(s.name)}>
+          <g key={s.id} transform={`translate(${X(s.lng)} ${Y(s.lat)})`} className={`map-pin ${on ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); onPick?.(s); }} role="button" tabIndex={0} aria-label={on ? `${L(s.name)} · ${money(Math.min(...s.plots.map((p) => p.price)))}` : `${L(s.name)} · ${free} ${t('available')}`}>
             <circle r={on ? 22 : 15} className="pin-pulse" />
             <circle r={on ? 9 : 7} className="pin-dot" />
             {on && (

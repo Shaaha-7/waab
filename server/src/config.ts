@@ -23,6 +23,8 @@ const schema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   METRICS_TOKEN: z.string().min(16).optional(),
   ALERT_WEBHOOK_URL: z.string().url().optional(),
+  // Sentry error tracking (optional). The same DSN is used by the server and the browser.
+  SENTRY_DSN: z.string().url().regex(/^https:\/\/[\w]+@[\w.-]+\/\d+$/, 'Expected a Sentry DSN').optional(),
   ALERT_5XX_THRESHOLD: z.coerce.number().int().min(1).default(10),
   ALERT_WINDOW_MIN: z.coerce.number().int().min(1).default(5),
   BACKUP_DIR: z.string().default('backups'),

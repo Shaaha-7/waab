@@ -2,6 +2,7 @@ import { Component, createContext, useContext, useEffect, useRef, useState, type
 import { X } from 'lucide-react';
 import { useI18n, type TKey } from '../i18n';
 import type { BookingStatus, ListingStatus } from '../types';
+import { reportError } from '../monitoring';
 
 /* ---------- toast ---------- */
 const ToastCtx = createContext<(msg: string) => void>(() => {});
@@ -38,7 +39,7 @@ export const useToast = () => useContext(ToastCtx);
 export class ErrorBoundary extends Component<{ children: ReactNode; fallback: (reset: () => void) => ReactNode }, { err: boolean }> {
   state = { err: false };
   static getDerivedStateFromError() { return { err: true }; }
-  componentDidCatch(error: unknown) { console.error('UI error', error); }
+  componentDidCatch(error: unknown) { console.error('UI error', error); reportError(error); }
   render() { return this.state.err ? this.props.fallback(() => this.setState({ err: false })) : this.props.children; }
 }
 

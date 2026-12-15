@@ -13,14 +13,15 @@ import { createJobs } from '../src/jobs';
 import { runReminders } from '../src/reminders';
 import Stripe from 'stripe';
 import type { PaymentProvider } from '../src/payments';
+import type { ErrorReporter } from '../src/sentry';
 
 const PW = 'waab-demo-2026';
 const SIG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const silent = createLogger('silent');
 
-async function makeApp(env: Record<string, string> = {}, payments: PaymentProvider | null = null) {
+async function makeApp(env: Record<string, string> = {}, payments: PaymentProvider | null = null, reportError?: ErrorReporter) {
   const cfg = loadConfig({ NODE_ENV: 'test', DB_PATH: ':memory:', LOG_LEVEL: 'silent', SEED_DEMO: 'true', METRICS_TOKEN: 'test-metrics-token-123', AUTH_RATE_LIMIT_MAX: '50', ...env });
-  const made = createApp(cfg, silent, { payments });
+  const made = createApp(cfg, silent, { payments, reportError });
   await seedDemo(made.ctx.repo, PW, silent, 4);
   return made;
 }
@@ -357,6 +358,40 @@ describe('Stripe payments', () => {
     expect(() => loadConfig({ NODE_ENV: 'development', STRIPE_SECRET_KEY: 'sk_live_abc123' })).toThrow(/Live Stripe/);
     expect(() => loadConfig({ STRIPE_SECRET_KEY: 'pk_test_publishable' })).toThrow(/STRIPE_SECRET_KEY/);
     expect(loadConfig({ ...base, STRIPE_SECRET_KEY: 'sk_live_abc123' }).STRIPE_SECRET_KEY).toBe('sk_live_abc123');
+  });
+});
+
+describe('error tracking', () => {
+  it('reports crashes with the request id and user, and the user still gets a generic message', async () => {
+    const seen: { err: unknown; requestId: string; user?: string }[] = [];
+    const broken: PaymentProvider = { name: 'stripe', async checkout() { throw new Error('stripe exploded: sk_secret_detail'); }, async verify() { throw new Error('x'); }, webhookEvent() { throw new Error('x'); }, async refund() {} };
+    const S = await makeApp({}, broken, (err, req, requestId) => seen.push({ err, requestId, user: req.user?.id }));
+    const g = await signIn(S.app, 'maryam@waab.ae');
+    const owner = await signIn(S.app, 'abdulla@waab.ae');
+    const start = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+    const id = (await g.post('/api/bookings').send({ spaceId: 's-sidr', plotIds: ['p4'], months: 1, start }).expect(201)).body.booking.id;
+    await owner.post(`/api/bookings/${id}/decision`).send({ approve: true }).expect(200);
+    await g.post(`/api/bookings/${id}/sign`).send({ signature: SIG }).expect(200);
+    const r = await g.post(`/api/bookings/${id}/pay`).send({}).expect(500);
+    expect(r.body.error.message).toBe('Something went wrong. Please try again.');
+    expect(JSON.stringify(r.body)).not.toContain('exploded');
+    expect(seen).toHaveLength(1);
+    expect((seen[0].err as Error).message).toContain('exploded');
+    expect(seen[0]).toMatchObject({ requestId: r.body.requestId, user: 'u-grower' });
+    // ordinary 4xx are not reported
+    await g.post('/api/bookings').send({}).expect(400);
+    expect(seen).toHaveLength(1);
+    S.close();
+  });
+  it('with a DSN: the browser gets it via bootstrap and the CSP allows sending to it', async () => {
+    const dsn = 'https://abc123@o456.ingest.de.sentry.io/789';
+    const S = await makeApp({ SENTRY_DSN: dsn });
+    const r = await request(S.app).get('/api/bootstrap').expect(200);
+    expect(r.body.monitoring).toEqual({ dsn, environment: 'test' });
+    expect(r.headers['content-security-policy']).toContain('connect-src \'self\' https://o456.ingest.de.sentry.io');
+    S.close();
+    expect((await request(A.app).get('/api/bootstrap')).body.monitoring).toBeNull();
+    expect(() => loadConfig({ SENTRY_DSN: 'https://evil.example/' })).toThrow(/SENTRY_DSN/);
   });
 });
 

@@ -1,6 +1,7 @@
 import { loadConfig, loadDotEnv } from './config';
 import { createLogger } from './logger';
 import { createApp } from './app';
+import { flushSentry, initSentry } from './sentry';
 import { seedDemo } from './seedDb';
 import { scheduleBackups } from './backup';
 import { scheduleReminders } from './reminders';
@@ -8,6 +9,7 @@ import { scheduleReminders } from './reminders';
 loadDotEnv();
 const cfg = loadConfig();
 const log = createLogger(cfg.LOG_LEVEL);
+initSentry(cfg);
 const { app, ctx, db, close } = createApp(cfg, log);
 
 if (cfg.SEED_DEMO) await seedDemo(ctx.repo, cfg.DEMO_PASSWORD, log);
@@ -26,7 +28,7 @@ function shutdown(signal: string) {
   log.info({ signal }, 'shutting down');
   stopBackups();
   stopReminders();
-  server.close(() => { close(); log.info('bye'); process.exit(0); });
+  server.close(() => { close(); log.info('bye'); void flushSentry().finally(() => process.exit(0)); });
   setTimeout(() => { log.error('forced exit after timeout'); process.exit(1); }, 10_000).unref();
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));

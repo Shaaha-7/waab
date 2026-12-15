@@ -23,7 +23,7 @@ export function RequestCard({ b, compact }: { b: Booking; compact?: boolean }) {
       <b className="req-amt">{money(b.total)}</b>
       {b.status === 'requested' && (
         <div className="req-act">
-          <button className="btn small gold" onClick={() => { actions.decideBooking(b.id, true); toast(`${b.id} ✓`); }}><Check size={15} />{!compact && t('approve')}</button>
+          <button className="btn small gold" aria-label={compact ? t('approve') : undefined} onClick={() => { actions.decideBooking(b.id, true); toast(`${b.id} ✓`); }}><Check size={15} />{!compact && t('approve')}</button>
           <button className="btn small ghost" onClick={() => actions.decideBooking(b.id, false)} aria-label={t('reject')}><X size={15} />{!compact && t('reject')}</button>
         </div>
       )}

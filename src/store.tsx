@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Advisor, Article, CropLog, DB, Notice, Payment, Role, Space, User } from './types';
 import { COMMISSION, makePlots, uid } from './shared/seed';
+import { setUser, startMonitoring } from './monitoring';
 
 /*
  * Client data layer. The server is the source of truth and enforces every
@@ -38,7 +39,7 @@ const report = (e: unknown) => {
   window.dispatchEvent(new CustomEvent('waab:error', { detail: { code, message: e instanceof Error ? e.message : '' } }));
 };
 
-interface Boot { db: DB; me: User | null; flags: string[] }
+interface Boot { db: DB; me: User | null; flags: string[]; monitoring?: { dsn: string; environment: string } | null }
 
 function useStoreState() {
   const [boot, setBoot] = useState<Boot | null>(null);
@@ -51,6 +52,7 @@ function useStoreState() {
       const rank = (s: string) => (['requested', 'approved', 'signed'].includes(s) ? 0 : s === 'active' ? 1 : 2);
       b.db.bookings.sort((x, y) => rank(x.status) - rank(y.status) || y.start.localeCompare(x.start));
       setBoot(b); setFailed(false);
+      void startMonitoring(b.monitoring, b.me?.id); setUser(b.me?.id);
     }
     catch (e) { setFailed(true); report(e); }
   }, []);

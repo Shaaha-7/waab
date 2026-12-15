@@ -13,13 +13,14 @@ import { createJobs, postJson } from './jobs';
 import { createAlerter, createMetrics } from './observability';
 import { attachUser } from './auth';
 import { AppError, errorHandler, h, notFoundRoute } from './errors';
+import { reportToSentry, type ErrorReporter } from './sentry';
 import { applyVerifiedPayment, stripeProvider, type PaymentProvider } from './payments';
 import type { Ctx } from './context';
 import { authRoutes } from './routes/auth';
 import { appRoutes } from './routes/app';
 import { adminRoutes } from './routes/admin';
 
-export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL), opts: { payments?: PaymentProvider | null } = {}) {
+export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL), opts: { payments?: PaymentProvider | null; reportError?: ErrorReporter } = {}) {
   const db = openDb(cfg.DB_PATH);
   const repo = createRepo(db);
   const jobs = createJobs(log);
@@ -65,9 +66,11 @@ export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL)
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com'],
         imgSrc: ["'self'", 'data:', 'blob:'],
-        connectSrc: ["'self'"],
+        connectSrc: ["'self'", ...(cfg.SENTRY_DSN ? [new URL(cfg.SENTRY_DSN).origin] : [])],
         frameAncestors: ["'none'"],
         objectSrc: ["'none'"],
+        // Only over HTTPS: on plain-http localhost, Safari would rewrite the app's own assets to https and load nothing.
+        upgradeInsecureRequests: cfg.NODE_ENV === 'production' ? [] : null,
       },
     },
     crossOriginEmbedderPolicy: false,
@@ -143,6 +146,6 @@ export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL)
     app.get('*', (_req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(resolve(dist, 'index.html')); });
   }
 
-  app.use(errorHandler(log, on5xx));
+  app.use(errorHandler(log, on5xx, opts.reportError ?? reportToSentry));
   return { app, ctx, db, close: () => { jobs.stop(); db.close(); } };
 }
