@@ -19,7 +19,7 @@ declare global {
 export const hashPassword = (pw: string, cost = BCRYPT_COST) => bcrypt.hash(pw, cost);
 
 export async function checkPassword(repo: Repo, email: string, pw: string) {
-  const row = repo.userByEmail(email);
+  const row = await repo.userByEmail(email);
   const ok = await bcrypt.compare(pw, row?.hash ?? DUMMY_HASH);
   return ok && row ? row.user : null;
 }
@@ -34,14 +34,14 @@ export const clearSession = (res: Response, cfg: Config) => res.clearCookie(COOK
 export function attachUser(cfg: Config, repo: Repo): RequestHandler {
   return (req, _res, next) => {
     const token = req.cookies?.[COOKIE];
-    if (token) {
-      try {
-        const p = jwt.verify(token, cfg.JWT_SECRET, { algorithms: ['HS256'] }) as { sub: string };
-        const u = repo.get('users', p.sub);
-        if (u && !u.suspended) req.user = u; // suspended users lose access immediately
-      } catch { /* expired or tampered token: treat as signed out */ }
-    }
-    next();
+    if (!token) return next();
+    let sub: string;
+    try { sub = (jwt.verify(token, cfg.JWT_SECRET, { algorithms: ['HS256'] }) as { sub: string }).sub; }
+    catch { return next(); } // expired or tampered token: treat as signed out
+    repo.get('users', sub).then((u) => {
+      if (u && !u.suspended) req.user = u; // suspended users lose access immediately
+      next();
+    }, next); // a database error is a server error, not "signed out"
   };
 }
 

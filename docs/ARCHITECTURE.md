@@ -8,16 +8,16 @@ Express API (server/src)
    request id → structured log → metrics → helmet/CSP → rate limit
    → JSON body (4 MB cap) → cookies → same-origin check → load user
    → route: zod validation → role check → ownership check → business rule
-   → SQLite transaction → notification / background job
+   → Postgres transaction → notification / background job
    ▼
-SQLite (node:sqlite, WAL)      backups/ (VACUUM INTO, scheduled)
+PostgreSQL on Neon (pg pool)   point-in-time restore (Neon history)
 ```
 
 ## Key decisions
 
 | Decision | Why | Revisit when |
 |---|---|---|
-| **SQLite** with JSON documents plus indexed columns | No extra infrastructure for the pilot (20 farms in year one); single-file backups; fast | More than one API instance, or heavy reporting → PostgreSQL. Only `server/src/db.ts` changes |
+| **PostgreSQL (Neon)** with JSONB documents plus indexed columns | Data survives deploys; managed backups with point-in-time restore; several API instances can share it. Every write transaction takes one advisory lock, so writes are serialised as they were on SQLite (no double bookings). Dev and tests run the same SQL on PGlite (embedded Postgres) with no setup | Heavy reporting → real columns instead of JSONB fields; high write volume → row locks instead of the global write lock. Only `server/src/db.ts` changes |
 | **Session JWT in an httpOnly SameSite=Lax cookie** | Not readable by JavaScript (XSS can't steal it); no token handling in the client | Mobile apps need bearer tokens: add a token endpoint |
 | **User reloaded from the database on every request** | Suspensions and role changes take effect immediately | Very high traffic: cache users briefly |
 | **Server rebuilds plots from the layout** | The client can't invent plot IDs, prices or statuses | n/a |

@@ -21,8 +21,7 @@ import { appRoutes } from './routes/app';
 import { adminRoutes } from './routes/admin';
 
 export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL), opts: { payments?: PaymentProvider | null; reportError?: ErrorReporter } = {}) {
-  const db = openDb(cfg.DB_PATH);
-  const repo = createRepo(db);
+  const repo = createRepo(openDb({ url: cfg.DATABASE_URL, path: cfg.DB_PATH, onError: (err) => log.error({ err }, 'database connection error') }));
   const jobs = createJobs(log);
   const metrics = createMetrics();
   const flags = new Set(cfg.FLAGS.split(',').map((f) => f.trim()).filter(Boolean));
@@ -80,10 +79,10 @@ export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL)
   app.use((_req, res, next) => { res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()'); next(); });
 
   /* ---------- system endpoints (before rate limiting) ---------- */
-  app.get('/api/health', (_req, res) => {
-    const ok = (() => { try { return repo.ping(); } catch { return false; } })();
+  app.get('/api/health', h(async (_req, res) => {
+    const ok = await Promise.race([repo.ping(), new Promise<false>((r) => setTimeout(r, 5_000, false))]).catch(() => false);
     res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'degraded', db: ok, uptime: Math.round(process.uptime()) });
-  });
+  }));
   app.get('/api/metrics', (req, res, next) => {
     const token = cfg.METRICS_TOKEN;
     const given = (req.get('authorization') ?? '').replace(/^Bearer /, '');
@@ -104,7 +103,7 @@ export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL)
     catch (err) { if (err instanceof AppError) throw err; req.log.warn({ err: (err as Error).message }, 'stripe webhook rejected'); throw new AppError(400, 'validation', 'Invalid signature'); }
     if ((event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') && event.sessionId) {
       const v = await ctx.payments.verify(event.sessionId);
-      try { if (v.paid) applyVerifiedPayment(ctx, v); }
+      try { if (v.paid) await applyVerifiedPayment(ctx, v); }
       catch (err) {
         // Permanent problems (wrong amount, cancelled booking) are logged for a manual refund; retrying won't help.
         if (err instanceof AppError && err.status === 409) { req.log.error({ err: err.message, session: event.sessionId }, 'paid session could not be applied'); }
@@ -147,5 +146,5 @@ export function createApp(cfg: Config, log: Logger = createLogger(cfg.LOG_LEVEL)
   }
 
   app.use(errorHandler(log, on5xx, opts.reportError ?? reportToSentry));
-  return { app, ctx, db, close: () => { jobs.stop(); db.close(); } };
+  return { app, ctx, close: async () => { jobs.stop(); await repo.close(); } };
 }

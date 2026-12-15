@@ -6,7 +6,7 @@ import { join } from 'node:path';
 /* End-to-end tests in real browsers against the built app (npm run build first).
    The server starts with fresh demo data each run; Stripe is off so the demo checkout is used. */
 const PORT = 8790;
-const db = join(mkdtempSync(join(tmpdir(), 'waab-e2e-')), 'e2e.db');
+const db = join(mkdtempSync(join(tmpdir(), 'waab-e2e-')), 'pglite'); // embedded Postgres, fresh each run
 
 export default defineConfig({
   testDir: 'e2e',
@@ -42,8 +42,8 @@ export default defineConfig({
       APP_ORIGIN: `http://localhost:${PORT}`,
       RATE_LIMIT_MAX: '100000',
       AUTH_RATE_LIMIT_MAX: '1000',
-      BACKUP_INTERVAL_HOURS: '0',
       LOG_LEVEL: 'warn',
+      DATABASE_URL: '', // blank = embedded database (overrides a local .env)
       STRIPE_SECRET_KEY: '', // blank = not set (overrides a local .env)
       STRIPE_WEBHOOK_SECRET: '',
       SENTRY_DSN: '',

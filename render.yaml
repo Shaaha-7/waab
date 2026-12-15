@@ -1,6 +1,7 @@
 # Render blueprint for a FREE PUBLIC DEMO of Wa'ab (demo data, demo accounts).
-# Not for real users: the free plan has no persistent disk, so data resets on
-# every restart/deploy, and the service sleeps after ~15 min without visitors.
+# Not for real users. Data lives in Neon Postgres (DATABASE_URL), so it survives
+# restarts and deploys; demo data is seeded once, into an empty database.
+# The service sleeps after ~15 min without visitors.
 services:
   - type: web
     name: waab-demo
@@ -21,10 +22,11 @@ services:
         value: "true"
       - key: SEED_DEMO
         value: "true"
-      - key: DB_PATH
-        value: /data/waab.db
-      - key: BACKUP_INTERVAL_HOURS
-        value: "0"             # nothing worth backing up on a throwaway demo
+      # Neon Postgres: the branch's POOLED connection string (?sslmode=require),
+      # entered in the Render dashboard (never in git). The app refuses to start without it.
+      # Backups: Neon point-in-time restore (see docs/RUNBOOK.md).
+      - key: DATABASE_URL
+        sync: false
       # Stripe TEST keys, entered in the Render dashboard (never in git).
       # Leave empty to keep the demo checkout. Live keys are refused on this demo.
       - key: STRIPE_SECRET_KEY

@@ -7,8 +7,6 @@ import { loadConfig } from '../src/config';
 import { createApp } from '../src/app';
 import { createLogger } from '../src/logger';
 import { seedDemo } from '../src/seedDb';
-import { backupNow } from '../src/backup';
-import { DatabaseSync } from '../src/db';
 import { createJobs } from '../src/jobs';
 import { runReminders } from '../src/reminders';
 import Stripe from 'stripe';
@@ -16,6 +14,7 @@ import type { PaymentProvider } from '../src/payments';
 import type { ErrorReporter } from '../src/sentry';
 
 const PW = 'waab-demo-2026';
+const PG_URL = 'postgresql://user:pass@db.example.test/waab?sslmode=require'; // never connected to: config tests only
 const SIG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const silent = createLogger('silent');
 
@@ -84,9 +83,9 @@ describe('authentication', () => {
     expect(cookie).toMatch(/HttpOnly/i);
     expect(cookie).toMatch(/SameSite=Lax/i);
     expect(r.body.user.email).toBe('new@grower.ae');
-    const row = A.ctx.repo.raw.prepare('SELECT password_hash, data FROM users WHERE email = ?').get('new@grower.ae') as { password_hash: string; data: string };
+    const [row] = await A.ctx.repo.query<{ password_hash: string; data: unknown }>('SELECT password_hash, data FROM users WHERE email = $1', ['new@grower.ae']);
     expect(row.password_hash).toMatch(/^\$2[aby]\$/);
-    expect(row.data).not.toContain('longpassword');
+    expect(JSON.stringify(row.data)).not.toContain('longpassword');
     await request(A.app).post('/api/auth/register').send({ name: 'Dup', email: 'new@grower.ae', password: 'longpassword', phone: '+971501234567', role: 'owner' }).expect(409);
   });
   it('uses one generic message for a wrong password and an unknown email', async () => {
@@ -145,7 +144,7 @@ describe('data scoping', () => {
     const theirs = ['WB-1012', 'WB-1019']; // Maryam's bookings: active and approved
     const sig = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
     for (const id of theirs) {
-      const b = A.ctx.repo.get('bookings', id);
+      const b = await A.ctx.repo.get('bookings', id);
       expect(b?.growerId).toBe('u-grower');
       const before = JSON.stringify(b);
       const tries = [
@@ -159,7 +158,7 @@ describe('data scoping', () => {
         omar.post('/api/complaints').send({ subject: 'x x x', body: 'about a booking that is not mine', bookingId: id }),
       ];
       for (const r of await Promise.all(tries)) expect([403, 404]).toContain(r.status);
-      expect(JSON.stringify(A.ctx.repo.get('bookings', id))).toBe(before); // nothing changed
+      expect(JSON.stringify(await A.ctx.repo.get('bookings', id))).toBe(before); // nothing changed
     }
   });
 });
@@ -199,10 +198,10 @@ describe('booking flow', () => {
     await g.post(`/api/bookings/${id}/pay`).send({ method: 'bitcoin' }).expect(400);
     await g.post(`/api/bookings/${id}/pay`).send({ method: 'card' }).expect(200);
 
-    const b = A.ctx.repo.get('bookings', id)!;
+    const b = (await A.ctx.repo.get('bookings', id))!;
     expect(b.status).toBe('active');
-    expect(A.ctx.repo.get('spaces', 's-sidr')!.plots.find((p) => p.id === 'p6')!.status).toBe('rented');
-    const pay = A.ctx.repo.list('payments', 'booking_id = ?', id)[0];
+    expect((await A.ctx.repo.get('spaces', 's-sidr'))!.plots.find((p) => p.id === 'p6')!.status).toBe('rented');
+    const pay = (await A.ctx.repo.list('payments', 'booking_id = ?', id))[0];
     expect(pay).toMatchObject({ amount: 300, fee: 30, status: 'paid' });
 
     // the owner was notified
@@ -212,23 +211,23 @@ describe('booking flow', () => {
 
   it('admin refund cancels the booking and frees the plots', async () => {
     const admin = await signIn(A.app, 'team@waab.ae');
-    const p = A.ctx.repo.list('payments').find((x) => x.bookingId === 'WB-1015')!;
+    const p = (await A.ctx.repo.list('payments')).find((x) => x.bookingId === 'WB-1015')!;
     await admin.post(`/api/admin/payments/${p.id}/refund`).expect(200);
     await admin.post(`/api/admin/payments/${p.id}/refund`).expect(409);
-    expect(A.ctx.repo.get('bookings', 'WB-1015')!.status).toBe('cancelled');
+    expect((await A.ctx.repo.get('bookings', 'WB-1015'))!.status).toBe('cancelled');
   });
 });
 
 describe('ratings and reviews', () => {
   it('a grower can review a rented space once, and the rating is recalculated', async () => {
     const g = await signIn(A.app, 'maryam@waab.ae');
-    const before = A.ctx.repo.get('spaces', 's-sidr')!;
+    const before = (await A.ctx.repo.get('spaces', 's-sidr'))!;
     expect(before.reviews).toBe(2); // seeded: 5 + 5
     await g.post('/api/bookings/WB-1019/review').send({ stars: 5 }).expect(409); // only approved, not rented yet
     await g.post('/api/bookings/WB-1012/review').send({ stars: 6 }).expect(400);
     await g.post('/api/bookings/WB-1012/review').send({ stars: 2, comment: '  Too windy\u0000 ' }).expect(201);
     await g.post('/api/bookings/WB-1012/review').send({ stars: 5 }).expect(409); // once per booking
-    const after = A.ctx.repo.get('spaces', 's-sidr')!;
+    const after = (await A.ctx.repo.get('spaces', 's-sidr'))!;
     expect(after).toMatchObject({ rating: 4, reviews: 3 });
     const pub = await request(A.app).get('/api/bootstrap');
     const mine = pub.body.db.reviews.find((r: { bookingId: string }) => r.bookingId === 'WB-1012');
@@ -247,7 +246,7 @@ describe('ratings and reviews', () => {
   it('an owner rates the grower; other owners see it, visitors do not', async () => {
     const owner = await signIn(A.app, 'abdulla@waab.ae');
     await owner.post('/api/bookings/WB-1012/review').send({ stars: 3, comment: 'OK' }).expect(201);
-    expect(A.ctx.repo.get('users', 'u-grower')).toMatchObject({ rating: 4, reviews: 2 }); // seeded 5 + 3
+    expect(await A.ctx.repo.get('users', 'u-grower')).toMatchObject({ rating: 4, reviews: 2 }); // seeded 5 + 3
     const pub = await request(A.app).get('/api/bootstrap');
     expect(pub.body.db.reviews.some((r: { about: string }) => r.about === 'grower')).toBe(false);
     const grower = await signIn(A.app, 'maryam@waab.ae');
@@ -257,10 +256,10 @@ describe('ratings and reviews', () => {
   it('the Wa\u2019ab team can hide a review, which removes it from the rating and from public view', async () => {
     const admin = await signIn(A.app, 'team@waab.ae');
     const g = await signIn(A.app, 'maryam@waab.ae');
-    const rv = A.ctx.repo.list('reviews').find((r) => r.bookingId === 'WB-1012' && r.about === 'space')!;
+    const rv = (await A.ctx.repo.list('reviews')).find((r) => r.bookingId === 'WB-1012' && r.about === 'space')!;
     await g.patch(`/api/admin/reviews/${rv.id}`).send({ hidden: true }).expect(403);
     await admin.patch(`/api/admin/reviews/${rv.id}`).send({ hidden: true }).expect(200);
-    expect(A.ctx.repo.get('spaces', 's-sidr')).toMatchObject({ rating: 5, reviews: 2 });
+    expect(await A.ctx.repo.get('spaces', 's-sidr')).toMatchObject({ rating: 5, reviews: 2 });
     const pub = await request(A.app).get('/api/bootstrap');
     expect(pub.body.db.reviews.some((r: { id: string }) => r.id === rv.id)).toBe(false);
     // the author still sees their own review (and can't post a second one)
@@ -309,19 +308,19 @@ describe('Stripe payments', () => {
 
     const pay = await g.post(`/api/bookings/${id}/pay`).send({}).expect(200);
     expect(pay.body.checkoutUrl).toMatch(/^https:\/\/checkout\.stripe\.com\//);
-    expect(S.ctx.repo.get('bookings', id)!.status).toBe('signed'); // not paid just by clicking
+    expect((await S.ctx.repo.get('bookings', id))!.status).toBe('signed'); // not paid just by clicking
     const sessionId = [...f.sessions.keys()][0];
 
     expect((await g.post(`/api/bookings/${id}/pay/confirm`).send({ sessionId }).expect(200)).body.status).toBe('pending');
     await webhook(S.app, sessionId, 'whsec_wrongsecret').expect(400); // forged
-    expect(S.ctx.repo.get('bookings', id)!.status).toBe('signed');
+    expect((await S.ctx.repo.get('bookings', id))!.status).toBe('signed');
 
     f.sessions.get(sessionId)!.paid = true;
     await webhook(S.app, sessionId).expect(200);
     await webhook(S.app, sessionId).expect(200); // Stripe retries are harmless
     expect((await g.post(`/api/bookings/${id}/pay/confirm`).send({ sessionId }).expect(200)).body.status).toBe('active');
-    expect(S.ctx.repo.get('bookings', id)!.status).toBe('active');
-    const pays = S.ctx.repo.list('payments', 'booking_id = ?', id);
+    expect((await S.ctx.repo.get('bookings', id))!.status).toBe('active');
+    const pays = await S.ctx.repo.list('payments', 'booking_id = ?', id);
     expect(pays).toHaveLength(1);
     expect(pays[0]).toMatchObject({ provider: 'stripe', ref: `pi_${sessionId}`, amount: 300, fee: 30, status: 'paid' });
 
@@ -329,8 +328,8 @@ describe('Stripe payments', () => {
     const admin = await signIn(S.app, 'team@waab.ae');
     await admin.post(`/api/admin/payments/${pays[0].id}/refund`).expect(200);
     expect(f.refunds).toEqual([`pi_${sessionId}`]);
-    expect(S.ctx.repo.get('bookings', id)!.status).toBe('cancelled');
-    S.close();
+    expect((await S.ctx.repo.get('bookings', id))!.status).toBe('cancelled');
+    await S.close();
   });
 
   it('refuses a paid session with the wrong amount or for another booking', async () => {
@@ -342,18 +341,18 @@ describe('Stripe payments', () => {
     const sessionA = [...f.sessions.keys()][0];
     Object.assign(f.sessions.get(sessionA)!, { paid: true, amount: 1 });
     await webhook(S.app, sessionA).expect(200); // acknowledged, but logged and not applied
-    expect(S.ctx.repo.get('bookings', a.id)!.status).toBe('signed');
+    expect((await S.ctx.repo.get('bookings', a.id))!.status).toBe('signed');
     await a.g.post(`/api/bookings/${a.id}/pay/confirm`).send({ sessionId: sessionA }).expect(409);
     // a paid session for booking A can't activate booking B
-    f.sessions.get(sessionA)!.amount = S.ctx.repo.get('bookings', a.id)!.total;
+    f.sessions.get(sessionA)!.amount = (await S.ctx.repo.get('bookings', a.id))!.total;
     await b.g.post(`/api/bookings/${b.id}/pay/confirm`).send({ sessionId: sessionA }).expect(409);
-    expect(S.ctx.repo.get('bookings', b.id)!.status).toBe('signed');
+    expect((await S.ctx.repo.get('bookings', b.id))!.status).toBe('signed');
     await b.g.post(`/api/bookings/${b.id}/pay/confirm`).send({ sessionId: 'not-a-session' }).expect(400);
-    S.close();
+    await S.close();
   });
 
   it('never allows live Stripe keys on the demo or outside production', () => {
-    const base = { NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40) };
+    const base = { NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40), DATABASE_URL: PG_URL };
     expect(() => loadConfig({ ...base, DEMO_SITE: 'true', SEED_DEMO: 'true', STRIPE_SECRET_KEY: 'sk_live_abc123' })).toThrow(/Live Stripe/);
     expect(() => loadConfig({ NODE_ENV: 'development', STRIPE_SECRET_KEY: 'sk_live_abc123' })).toThrow(/Live Stripe/);
     expect(() => loadConfig({ STRIPE_SECRET_KEY: 'pk_test_publishable' })).toThrow(/STRIPE_SECRET_KEY/);
@@ -381,7 +380,7 @@ describe('error tracking', () => {
     // ordinary 4xx are not reported
     await g.post('/api/bookings').send({}).expect(400);
     expect(seen).toHaveLength(1);
-    S.close();
+    await S.close();
   });
   it('with a DSN: the browser gets it via bootstrap and the CSP allows sending to it', async () => {
     const dsn = 'https://abc123@o456.ingest.de.sentry.io/789';
@@ -389,7 +388,7 @@ describe('error tracking', () => {
     const r = await request(S.app).get('/api/bootstrap').expect(200);
     expect(r.body.monitoring).toEqual({ dsn, environment: 'test' });
     expect(r.headers['content-security-policy']).toContain('connect-src \'self\' https://o456.ingest.de.sentry.io');
-    S.close();
+    await S.close();
     expect((await request(A.app).get('/api/bootstrap')).body.monitoring).toBeNull();
     expect(() => loadConfig({ SENTRY_DSN: 'https://evil.example/' })).toThrow(/SENTRY_DSN/);
   });
@@ -401,29 +400,29 @@ describe('reminders and rental lifecycle', () => {
     const { repo } = R.ctx;
     const day = 864e5;
     const at = (d: number) => new Date(Date.now() + d * day);
-    const notes = (to: string) => repo.list('notices', 'target = ?', to).map((n) => n.title).join(' | ');
+    const notes = async (to: string) => (await repo.list('notices', 'target = ?', to)).map((n) => n.title).join(' | ');
 
     // +3 days: WB-1018 (requested 1 day ago) waits on the owner; WB-1019 (approved) waits on the grower
-    runReminders(R.ctx, at(3));
-    expect(repo.get('bookings', 'WB-1018')!.reminders).toContain('respond');
-    expect(repo.get('bookings', 'WB-1019')!.reminders).toContain('sign');
-    expect(notes('u-owner')).toContain('Request waiting for you');
-    expect(notes('u-grower')).toContain('ready to sign');
-    expect(runReminders(R.ctx, at(3)).reminders).toBe(0); // never twice
+    await runReminders(R.ctx, at(3));
+    expect((await repo.get('bookings', 'WB-1018'))!.reminders).toContain('respond');
+    expect((await repo.get('bookings', 'WB-1019'))!.reminders).toContain('sign');
+    expect(await notes('u-owner')).toContain('Request waiting for you');
+    expect(await notes('u-grower')).toContain('ready to sign');
+    expect((await runReminders(R.ctx, at(3))).reminders).toBe(0); // never twice
 
     // +66 days: WB-1015 (3 months from 20 days ago) ends within a week; unconfirmed bookings have expired
-    runReminders(R.ctx, at(66));
-    expect(repo.get('bookings', 'WB-1015')!.reminders).toContain('ending');
-    for (const id of ['WB-1018', 'WB-1019', 'WB-1020']) expect(repo.get('bookings', id)!.status).toBe('cancelled');
-    expect(repo.get('spaces', 's-sidr')!.plots.find((p) => p.id === 'p5')!.status).toBe('available');
+    await runReminders(R.ctx, at(66));
+    expect((await repo.get('bookings', 'WB-1015'))!.reminders).toContain('ending');
+    for (const id of ['WB-1018', 'WB-1019', 'WB-1020']) expect((await repo.get('bookings', id))!.status).toBe('cancelled');
+    expect((await repo.get('spaces', 's-sidr'))!.plots.find((p) => p.id === 'p5')!.status).toBe('available');
 
     // +80 days: WB-1015 is over: completed, plot freed, both asked for a review
-    runReminders(R.ctx, at(80));
-    expect(repo.get('bookings', 'WB-1015')!.status).toBe('completed');
-    expect(repo.get('spaces', 's-nakheel')!.plots.find((p) => p.id === 'p4')!.status).toBe('available');
-    expect(notes('u-grower2')).toContain('Rental finished');
-    expect(repo.get('bookings', 'WB-1012')!.status).toBe('active'); // still running
-    R.close();
+    await runReminders(R.ctx, at(80));
+    expect((await repo.get('bookings', 'WB-1015'))!.status).toBe('completed');
+    expect((await repo.get('spaces', 's-nakheel'))!.plots.find((p) => p.id === 'p4')!.status).toBe('available');
+    expect(await notes('u-grower2')).toContain('Rental finished');
+    expect((await repo.get('bookings', 'WB-1012'))!.status).toBe('active'); // still running
+    await R.close();
   });
 });
 
@@ -447,7 +446,7 @@ describe('admin moderation', () => {
   it('strips control characters and unknown fields', async () => {
     const admin = await signIn(A.app, 'team@waab.ae');
     await admin.post('/api/admin/notices').send({ to: 'all', title: '  Hello\u0000\u0007 ', body: 'x', isAdmin: true }).expect(201);
-    const n = A.ctx.repo.list('notices').find((x) => x.title.startsWith('Hello'))!;
+    const n = (await A.ctx.repo.list('notices')).find((x) => x.title.startsWith('Hello'))!;
     expect(n.title).toBe('Hello');
     expect(n).not.toHaveProperty('isAdmin');
   });
@@ -466,7 +465,7 @@ describe('CSRF and abuse protection', () => {
     for (let i = 0; i < 3; i++) await request(B.app).post('/api/auth/login').send({ email: 'maryam@waab.ae', password: 'nope-nope' }).expect(401);
     const r = await request(B.app).post('/api/auth/login').send({ email: 'maryam@waab.ae', password: 'nope-nope' }).expect(429);
     expect(r.body.error.code).toBe('rate_limited');
-    B.close();
+    await B.close();
   });
   it('rejects oversized payloads', async () => {
     const g = await signIn(A.app, 'maryam@waab.ae');
@@ -485,46 +484,35 @@ describe('feature flags', () => {
     await g.post(`/api/bookings/${id}/sign`).send({ signature: SIG }).expect(200);
     const r = await g.post(`/api/bookings/${id}/pay`).send({ method: 'card' }).expect(503);
     expect(r.body.error.code).toBe('disabled');
-    C.close();
+    await C.close();
   });
 });
 
 describe('operations', () => {
-  it('backs up to a file that passes integrity check and can be read', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'waab-bk-'));
-    const r = backupNow(A.ctx.repo.raw, dir, 2);
-    const copy = new DatabaseSync(r.file, { readOnly: true });
-    expect((copy.prepare('PRAGMA integrity_check').get() as { integrity_check: string }).integrity_check).toBe('ok');
-    expect((copy.prepare('SELECT COUNT(*) n FROM users').get() as { n: number }).n).toBeGreaterThan(5);
-    copy.close();
-    // retention keeps only the newest N
-    await new Promise((res) => setTimeout(res, 5)); backupNow(A.ctx.repo.raw, dir, 2);
-    await new Promise((res) => setTimeout(res, 5)); backupNow(A.ctx.repo.raw, dir, 2);
-    const { readdirSync } = await import('node:fs');
-    expect(readdirSync(dir).filter((f) => f.endsWith('.db'))).toHaveLength(2);
-    rmSync(dir, { recursive: true, force: true });
-  });
-  it('restore drill: a backup restored with the real script boots the app with all data', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'waab-restore-'));
-    const { file } = backupNow(A.ctx.repo.raw, dir, 2);
-    const target = join(dir, 'restored.db');
-    const { execFileSync } = await import('node:child_process');
-    const out = execFileSync(process.execPath, ['--import', 'tsx', 'server/src/scripts/restore.ts', file], {
-      env: { ...process.env, NODE_ENV: 'test', DB_PATH: target, LOG_LEVEL: 'silent' }, encoding: 'utf8',
-    });
-    expect(out).toContain('Restored');
-    const R = await makeApp({ DB_PATH: target, SEED_DEMO: 'false' });
-    for (const t of ['users', 'spaces', 'bookings', 'payments', 'reviews']) {
-      expect(R.ctx.repo.list(t as 'users').length).toBe(A.ctx.repo.list(t as 'users').length);
-    }
-    const g = await signIn(R.app, 'maryam@waab.ae'); // passwords survive the restore
-    expect((await g.get('/api/bootstrap').expect(200)).body.db.bookings.length).toBeGreaterThan(0);
-    R.close();
-    // a corrupt file is refused and nothing is overwritten
-    const bad = join(dir, 'bad.db'); (await import('node:fs')).writeFileSync(bad, 'not a database');
-    expect(() => execFileSync(process.execPath, ['--import', 'tsx', 'server/src/scripts/restore.ts', bad], { env: { ...process.env, NODE_ENV: 'test', DB_PATH: target }, stdio: 'pipe' })).toThrow();
+  it('migrations are idempotent: reopening a database keeps its data and schema version', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'waab-pg-'));
+    const first = await makeApp({ DB_PATH: dir });
+    const users = await first.ctx.repo.count('users');
+    expect(users).toBeGreaterThan(5);
+    await first.close();
+    const again = await makeApp({ DB_PATH: dir }); // migrations run again, seeding is skipped
+    expect(await again.ctx.repo.count('users')).toBe(users);
+    const [{ v }] = await again.ctx.repo.query<{ v: number }>('SELECT v FROM schema_version');
+    expect(v).toBe(2);
+    await signIn(again.app, 'maryam@waab.ae'); // passwords survive a restart
+    await again.close();
     rmSync(dir, { recursive: true, force: true });
   }, 30000);
+  it('concurrent requests for the same plot: exactly one wins, and booking numbers never repeat', async () => {
+    const C = await makeApp();
+    const growers = await Promise.all(['maryam@waab.ae', 'omar@waab.ae'].map((e) => signIn(C.app, e)));
+    const start = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+    const res = await Promise.all([...growers, ...growers].map((g) => g.post('/api/bookings').send({ spaceId: 's-sidr', plotIds: ['p6'], months: 1, start })));
+    expect(res.map((r) => r.status).sort()).toEqual([201, 409, 409, 409]);
+    const ids = await Promise.all([0, 1, 2].map(() => C.ctx.repo.tx(async () => C.ctx.repo.nextSeq('booking', 1))));
+    expect(new Set(ids).size).toBe(3);
+    await C.close();
+  });
   it('background jobs retry with backoff until they succeed', async () => {
     const jobs = createJobs(silent, { baseDelayMs: 5, maxAttempts: 4 });
     let calls = 0;
@@ -537,8 +525,11 @@ describe('operations', () => {
   });
   it('refuses unsafe production config', () => {
     expect(() => loadConfig({ NODE_ENV: 'production' })).toThrow(/JWT_SECRET/);
-    expect(() => loadConfig({ NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40), SEED_DEMO: 'true' })).toThrow(/SEED_DEMO/);
-    expect(loadConfig({ NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40) }).SEED_DEMO).toBe(false);
-    expect(loadConfig({ NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40), SEED_DEMO: 'true', DEMO_SITE: 'true' }).SEED_DEMO).toBe(true);
+    const prod = { NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(40), DATABASE_URL: PG_URL };
+    expect(() => loadConfig({ ...prod, DATABASE_URL: undefined })).toThrow(/DATABASE_URL must be set/); // never the embedded database in production
+    expect(() => loadConfig({ ...prod, DATABASE_URL: 'mysql://db.example/waab' })).toThrow(/DATABASE_URL/);
+    expect(() => loadConfig({ ...prod, SEED_DEMO: 'true' })).toThrow(/SEED_DEMO/);
+    expect(loadConfig(prod).SEED_DEMO).toBe(false);
+    expect(loadConfig({ ...prod, SEED_DEMO: 'true', DEMO_SITE: 'true' }).SEED_DEMO).toBe(true);
   });
 });
