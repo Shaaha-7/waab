@@ -229,7 +229,7 @@ input[type=range] { width: 100%; accent-color: var(--olive); }
 .pw-meter { display: flex; align-items: center; gap: .7rem; margin: -.4rem 0 .9rem; min-height: 1.1rem; font-size: .8rem; color: var(--mute); }
 .pw-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; width: 120px; }
 .pw-bars i { height: 5px; border-radius: 3px; background: var(--line); transition: background .3s; }
-.pw-meter.s1 .pw-bars i:nth-child(-n+1) { background: #c0583f; }
+.pw-meter.s1 .pw-bars i:nth-child(-n+1) { background: var(--clay); }
 .pw-meter.s2 .pw-bars i:nth-child(-n+2) { background: var(--gold); }
 .pw-meter.s3 .pw-bars i:nth-child(-n+3) { background: var(--olive-2); }
 .pw-meter.s4 .pw-bars i { background: var(--olive); }
