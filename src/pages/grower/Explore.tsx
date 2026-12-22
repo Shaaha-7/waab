@@ -9,7 +9,17 @@ import { EMIRATES, FACILITIES, FacChips, FacIcon } from '../../components/facili
 import { Empty, Segmented } from '../../components/ui';
 import type { Emirate, Facility, Space } from '../../types';
 
-export function SpaceCard({ s, to }: { s: Space; to: string }) {
+export /** Moves a soft light across whichever farm card the pointer is over. */
+function spotlight(e: React.PointerEvent<HTMLDivElement>) {
+  if (e.pointerType === 'touch') return;
+  const card = (e.target as HTMLElement).closest<HTMLElement>('.space-card');
+  if (!card) return;
+  const r = card.getBoundingClientRect();
+  card.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`);
+  card.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`);
+}
+
+function SpaceCard({ s, to }: { s: Space; to: string }) {
   const { t, L, money, num } = useI18n();
   const free = s.plots.filter((p) => p.status === 'available').length;
   const minPrice = Math.min(...s.plots.map((p) => p.price));
@@ -107,7 +117,7 @@ export default function Explore() {
       </div>
 
       {list.length === 0 ? <Empty>{t('noResults')}</Empty> : view === 'list' ? (
-        <div className="card-grid">{list.map((s, i) => <div key={s.id} className="rise" style={{ animationDelay: `${i * 50}ms` }}><SpaceCard s={s} to={`/grow/space/${s.id}`} /></div>)}</div>
+        <div className="card-grid" onPointerMove={spotlight}>{list.map((s, i) => <div key={s.id} className="rise" style={{ animationDelay: `${i * 50}ms` }}><SpaceCard s={s} to={`/grow/space/${s.id}`} /></div>)}</div>
       ) : (
         <div className="map-split">
           <div className="map-wrap"><UaeMap spaces={list} active={active} onPick={(s) => setActive(s.id)} /></div>

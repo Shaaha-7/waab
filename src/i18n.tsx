@@ -24,6 +24,8 @@ const en = {
   why3t: 'Local', why3: 'Arabic-first and built around UAE farms and the National Food Security Strategy 2051.',
   liveField: 'Live field', plotsOpen: 'plots open now',
   // auth
+  showTyped: 'Show what I typed', capsOn: 'Caps Lock is on', farmTour: 'Farms on Wa\'ab',
+  pwTooShort: 'At least 8 characters', pwWeak: 'Weak', pwOk: 'Fair', pwGood: 'Good', pwStrong: 'Strong',
   welcomeBack: 'Welcome back', joinWaab: "Join Wa'ab", name: 'Full name', email: 'Email', phone: 'Phone', password: 'Password',
   iAm: 'I am a', roleGrower: 'Grower', roleOwner: 'Land owner', roleAdmin: "Wa'ab team",
   roleGrowerDesc: 'I want a plot to farm', roleOwnerDesc: 'I have space to rent out',
@@ -109,6 +111,8 @@ const ar: Dict = {
   why2t: 'جاهزة للزراعة', why2: 'اختر قطعتك بالضبط من خريطة الحقل، واحصل على الخدمات والإرشاد في مكان واحد.',
   why3t: 'محلي', why3: 'بالعربية أولاً، ومصمم حول مزارع الإمارات والاستراتيجية الوطنية للأمن الغذائي 2051.',
   liveField: 'الحقل الآن', plotsOpen: 'قطعة متاحة الآن',
+  showTyped: 'إظهار ما كتبته', capsOn: 'مفتاح الأحرف الكبيرة مفعّل', farmTour: 'مزارع على وَعْب',
+  pwTooShort: '8 أحرف على الأقل', pwWeak: 'ضعيفة', pwOk: 'مقبولة', pwGood: 'جيدة', pwStrong: 'قوية',
   welcomeBack: 'أهلاً بعودتك', joinWaab: 'انضم إلى وَعْب', name: 'الاسم الكامل', email: 'البريد الإلكتروني', phone: 'رقم الهاتف', password: 'كلمة المرور',
   iAm: 'أنا', roleGrower: 'مستأجر', roleOwner: 'صاحب مزرعة', roleAdmin: 'فريق وَعْب',
   roleGrowerDesc: 'أريد قطعة أرض للزراعة', roleOwnerDesc: 'لدي مساحة للإيجار',
