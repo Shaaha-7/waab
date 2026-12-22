@@ -68,6 +68,7 @@ export function Shell() {
 
       <div className="main">
         <header className="topbar">
+          <NavLink to="/" className="topbar-logo" aria-label={t('brand')}><Logo size={30} /></NavLink>
           <div className="greet">
             <span className="greet-sub">{h < 12 ? t('goodMorning') : t('goodEvening')}</span>
             <strong>{me.name}</strong>
