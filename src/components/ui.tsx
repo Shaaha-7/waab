@@ -1,4 +1,5 @@
 import { Component, createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { LOGO_PATH, LOGO_VIEWBOX } from './logoMark';
 import { X } from 'lucide-react';
 import { useI18n, type TKey } from '../i18n';
 import type { BookingStatus, ListingStatus } from '../types';
@@ -104,16 +105,11 @@ export function SproutGlyph({ size = 46 }: { size?: number }) {
   );
 }
 
-/** Logo mark: a leaf cut by furrows */
+/** The Wa'ab logo mark. Brand green on light surfaces, cream on dark ones (set by `--logo` in styles.css). */
 export function Logo({ size = 34 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden>
-      <defs><clipPath id="lg"><path d="M20 4C30 4 36 12 36 22c0 8-7 14-16 14S4 30 4 22C4 12 10 4 20 4Z" /></clipPath></defs>
-      <path d="M20 4C30 4 36 12 36 22c0 8-7 14-16 14S4 30 4 22C4 12 10 4 20 4Z" fill="#c9b458" />
-      <g clipPath="url(#lg)" stroke="#5f6b3a" strokeWidth="2.4">
-        {[10, 16, 22, 28, 34].map((y) => <path key={y} d={`M0 ${y + 6} L40 ${y - 6}`} />)}
-      </g>
-      <path d="M20 36V18" stroke="#1e2a14" strokeWidth="2.6" strokeLinecap="round" />
+    <svg className="logo" width={size} height={size} viewBox={LOGO_VIEWBOX} aria-hidden focusable="false">
+      <path d={LOGO_PATH} />
     </svg>
   );
 }

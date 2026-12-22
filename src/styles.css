@@ -11,6 +11,8 @@
   --gold: #c9b458;
   --gold-2: #e2cf73;
   --cream: #f4f0de;
+  --brand: #034e39; /* logo green, from the client's artwork */
+  --logo: var(--brand);
   --paper: #fbf9ef;
   --sand: #e8e0c4;
   --ink: #1e2a14;
@@ -129,6 +131,9 @@ input[type=range] { width: 100%; accent-color: var(--olive); }
 .land-nav .btn.ghost, .land-nav .lang-btn { color: var(--cream); border-color: rgba(244,240,222,.3); }
 .land-nav-r { display: flex; gap: .6rem; }
 .brand { display: inline-flex; align-items: center; gap: .55rem; }
+.logo { flex: none; display: block; fill: var(--logo); }
+/* Dark surfaces show the logo in cream so it stays visible */
+.land-nav, .auth-quote, .rail, .fullscreen { --logo: var(--cream); }
 .brand-word { font-family: var(--display); font-size: 1.55rem; }
 .hero {
   background: var(--hero-bg); color: var(--cream); min-height: 100vh; display: grid; grid-template-columns: 1.05fr 1fr; gap: 3rem;
@@ -236,6 +241,7 @@ input[type=range] { width: 100%; accent-color: var(--olive); }
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar { display: flex; justify-content: space-between; align-items: center; padding: 1rem clamp(1rem, 3vw, 2.4rem); position: sticky; top: 0; z-index: 10; background: rgba(244,240,222,.85); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
 .greet { display: grid; }
+.topbar-logo { display: none; }
 .greet-sub { font-size: .8rem; color: var(--mute); }
 .top-actions { display: flex; gap: .6rem; align-items: center; }
 .bell em { position: absolute; top: -3px; inset-inline-end: -3px; font-style: normal; background: var(--clay); color: #fff; font-size: .68rem; min-width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; }
@@ -580,6 +586,10 @@ a.space-card:hover .sc-img > * { transform: scale(1.05); }
   .auth-art { min-height: 220px; }
   .shell { grid-template-columns: 1fr; }
   .rail { display: none; }
+  /* phones: the sidebar is hidden, so the top bar carries the logo */
+  .topbar-logo { display: flex; margin-inline-end: .6rem; }
+  .topbar .greet { margin-inline-end: auto; min-width: 0; }
+  .topbar .greet strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tabbar { display: flex; position: fixed; bottom: 0; inset-inline: 0; z-index: 20; background: var(--forest); padding: .4rem .4rem calc(.4rem + env(safe-area-inset-bottom)); justify-content: space-around; }
   .tabbar a { display: grid; justify-items: center; gap: .15rem; color: rgba(244,240,222,.65); font-size: .66rem; padding: .35rem .5rem; border-radius: 12px; flex: 1; text-align: center; }
   .tabbar a.active { color: var(--forest); background: var(--gold); }
