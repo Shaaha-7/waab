@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ShieldCheck, LayoutGrid, MapPin, Sprout, Tractor } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -6,6 +7,7 @@ import { FieldArt, PLACEHOLDER_FIELD } from '../components/Field';
 import { Logo } from '../components/ui';
 import { LangSwitch } from '../components/Shell';
 import { homeFor } from '../App';
+import { CountUp, Reveal, usePointerVars } from '../components/motion';
 
 function skyFor(h: number) {
   if (h < 6) return 'night';
@@ -19,6 +21,8 @@ export default function Landing() {
   const { t, dir, num, L, money } = useI18n();
   const { db, me } = useStore();
   const nav = useNavigate();
+  const fieldRef = useRef<HTMLDivElement>(null);
+  usePointerVars(fieldRef);
   const Arrow = dir === 'rtl' ? ArrowLeft : ArrowRight;
   const live = db.spaces.filter((s) => s.status === 'published');
   const open = live.reduce((a, s) => a + s.plots.filter((p) => p.status === 'available').length, 0);
@@ -50,7 +54,7 @@ export default function Landing() {
           <div className="wordmark" aria-hidden translate="no"><span className="wm-en">Wa'ab</span><span className="wm-ar">وَعْب</span></div>
         </div>
 
-        <div className="hero-field">
+        <div className="hero-field" ref={fieldRef}>
           <div className="hero-frame">
             <FieldArt space={hero ?? PLACEHOLDER_FIELD} labels className="grow-in" />
             {hero && <div className="hud hud-a"><MapPin size={14} />{L(hero.city)} · {t(`e_${hero.emirate}`)}</div>}
@@ -63,9 +67,9 @@ export default function Landing() {
 
       <section className="stats-band">
         <div className="furrow-bg" aria-hidden />
-        <div className="stat-big"><b>~90%</b><span>{t('stat1')}</span></div>
-        <div className="stat-big"><b>38,000+</b><span>{t('stat2')}</span></div>
-        <div className="stat-big"><b>~20%</b><span>{t('stat3')}</span></div>
+        <div className="stat-big"><b><CountUp value="~90%" /></b><span>{t('stat1')}</span></div>
+        <div className="stat-big"><b><CountUp value="38,000+" /></b><span>{t('stat2')}</span></div>
+        <div className="stat-big"><b><CountUp value="~20%" /></b><span>{t('stat3')}</span></div>
       </section>
 
       <section className="how">
@@ -86,9 +90,9 @@ export default function Landing() {
       <section className="why">
         <h2>{t('whyTitle')}</h2>
         <div className="why-grid">
-          <article><ShieldCheck size={28} /><h3>{t('why1t')}</h3><p>{t('why1')}</p></article>
-          <article className="dark"><LayoutGrid size={28} /><h3>{t('why2t')}</h3><p>{t('why2')}</p></article>
-          <article><MapPin size={28} /><h3>{t('why3t')}</h3><p>{t('why3')}</p></article>
+          <Reveal as="article"><ShieldCheck size={28} /><h3>{t('why1t')}</h3><p>{t('why1')}</p></Reveal>
+          <Reveal as="article" className="dark" delay={120}><LayoutGrid size={28} /><h3>{t('why2t')}</h3><p>{t('why2')}</p></Reveal>
+          <Reveal as="article" delay={240}><MapPin size={28} /><h3>{t('why3t')}</h3><p>{t('why3')}</p></Reveal>
         </div>
       </section>
 
