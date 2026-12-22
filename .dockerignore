@@ -3,5 +3,6 @@ dist
 data
 backups
 .env
+.env.*
 *.db
 .git

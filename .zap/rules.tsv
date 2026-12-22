@@ -14,3 +14,5 @@
 10049	IGNORE	Non-storable content: HTML and API responses are no-cache on purpose; hashed assets are cached for a year
 90003	INFO	Subresource integrity: only the Google Fonts stylesheet lacks it; Google serves per-browser CSS, so no fixed hash exists
 90004	IGNORE	Cross-Origin-Embedder-Policy: not needed (no SharedArrayBuffer) and would block Google Fonts
+10111	INFO	Authentication request identified: informational, it only marks the login endpoint (protected by rate limits and bcrypt)
+10112	INFO	Session management response identified: informational, it only marks the session cookie (HttpOnly, Secure, SameSite=Lax)
